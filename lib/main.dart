@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:pacify/features/cadence_detector/data/services/foreground_service.dart';
 import 'package:pacify/features/cadence_detector/presentation/pages/cadence_page.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  initializeForegroundService();
   runApp(const MyApp());
 }
 

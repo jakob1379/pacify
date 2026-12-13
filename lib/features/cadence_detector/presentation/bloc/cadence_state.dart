@@ -27,7 +27,7 @@ class CadenceLoaded extends CadenceState {
 
   /// Cadence bins in BPM, retained under the existing UI contract.
   final List<double> frequencyBins;
-  final String currentState; // 'sampling' or 'paused'
+  final String currentState; // 'sampling', 'paused', or 'stopped'
 
   const CadenceLoaded(
     this.bpm, {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pacify/features/cadence_detector/data/services/foreground_service.dart';
 import 'package:pacify/features/cadence_detector/data/services/sensor_service.dart';
 import 'package:pacify/features/cadence_detector/presentation/bloc/cadence_bloc.dart';
 import 'package:sensors_plus/sensors_plus.dart';
@@ -19,10 +20,7 @@ void main() {
     expect(sensor.startListeningCalled, isTrue);
     final loaded = _nextLoaded(bloc);
     final random = Random(42);
-    _emitSamples(
-      sensor,
-      (_) => 9.81 + (random.nextDouble() - 0.5) * 0.04,
-    );
+    _emitSamples(sensor, (_) => 9.81 + (random.nextDouble() - 0.5) * 0.04);
     final state = await loaded;
 
     expect(state.bpm, 0);
@@ -32,54 +30,90 @@ void main() {
     expect(state.hasReliableCadence, isFalse);
   });
 
-  test('periodic movement updates the filter with the AMDF estimate', () async {
-    final sensor = _FakeSensorService();
-    final bloc = CadenceBloc(sensorService: sensor);
-    addTearDown(() async {
-      await bloc.close();
-      await sensor.close();
-    });
+  test(
+    'periodic movement survives stop, restart, and duplicate commands',
+    () async {
+      final sensor = _FakeSensorService();
+      final bloc = CadenceBloc(sensorService: sensor);
+      addTearDown(() async {
+        await bloc.close();
+        await sensor.close();
+      });
 
-    await _start(bloc);
-    expect(sensor.startListeningCalled, isTrue);
-    final loaded = _nextLoaded(bloc);
-    final lastSampleTimestamp = _emitSamples(
-      sensor,
-      (index) => 9.81 + 2 * sin(2 * pi * 180 / 60 * index * 0.025),
-      interval: const Duration(milliseconds: 25),
-    );
-    final state = await loaded;
+      await _start(bloc);
+      expect(sensor.startListeningCalled, isTrue);
+      final loaded = _nextLoaded(bloc);
+      final lastSampleTimestamp = _emitSamples(
+        sensor,
+        (index) => 9.81 + 2 * sin(2 * pi * 180 / 60 * index * 0.025),
+        interval: const Duration(milliseconds: 25),
+      );
+      final state = await loaded;
 
-    expect(state.rawBpm, closeTo(180, 2));
-    expect(state.bpm, greaterThan(150));
-    expect(state.bpm, lessThan(state.rawBpm));
-    expect(
-        state.confidence, greaterThan(CadenceLoaded.minimumCadenceConfidence));
-    expect(state.hasReliableCadence, isTrue);
-    expect(state.currentState, 'paused');
+      expect(state.rawBpm, closeTo(180, 2));
+      expect(state.bpm, greaterThan(150));
+      expect(state.bpm, lessThan(state.rawBpm));
+      expect(
+        state.confidence,
+        greaterThan(CadenceLoaded.minimumCadenceConfidence),
+      );
+      expect(state.hasReliableCadence, isTrue);
+      expect(state.currentState, 'paused');
 
-    final resumed = bloc.stream
-        .where((state) => state is CadenceLoaded)
-        .cast<CadenceLoaded>()
-        .firstWhere((state) => state.currentState == 'sampling');
-    sensor.add(
-      AccelerometerEvent(
-        9.81,
-        0,
-        0,
-        lastSampleTimestamp.add(
-          Duration(
-            microseconds:
-                (pauseDurationSeconds * Duration.microsecondsPerSecond).round(),
+      final resumed = bloc.stream
+          .where((state) => state is CadenceLoaded)
+          .cast<CadenceLoaded>()
+          .firstWhere((state) => state.currentState == 'sampling');
+      sensor.add(
+        AccelerometerEvent(
+          9.81,
+          0,
+          0,
+          lastSampleTimestamp.add(
+            Duration(
+              microseconds:
+                  (pauseDurationSeconds * Duration.microsecondsPerSecond)
+                      .round(),
+            ),
           ),
         ),
-      ),
-    );
-    final resumedState = await resumed;
+      );
+      final resumedState = await resumed;
 
-    expect(resumedState.bpm, state.bpm);
-    expect(resumedState.timeSeriesData, isEmpty);
-  });
+      expect(resumedState.bpm, state.bpm);
+      expect(resumedState.timeSeriesData, isEmpty);
+
+      final stopped = bloc.stream
+          .where((state) => state is CadenceLoaded)
+          .cast<CadenceLoaded>()
+          .firstWhere((state) => state.currentState == 'stopped');
+      bloc
+        ..add(StopCadenceDetection())
+        ..add(StopCadenceDetection());
+      final stoppedState = await stopped;
+
+      expect(stoppedState.bpm, state.bpm);
+      expect(stoppedState.confidence, state.confidence);
+      expect(sensor.stopListeningCalled, isTrue);
+
+      final restarted = bloc.stream.firstWhere(
+        (state) => state is CadenceLoading,
+      );
+      bloc
+        ..add(StartCadenceDetection())
+        ..add(StartCadenceDetection());
+      await restarted;
+
+      final restopped = bloc.stream.firstWhere(
+        (state) => state is CadenceLoaded && state.currentState == 'stopped',
+      );
+      bloc.add(StopCadenceDetection());
+      await restopped;
+
+      expect(sensor.startListeningCalls, 2);
+      expect(sensor.stopListeningCalls, 2);
+    },
+  );
 
   test('serializes stop while sensor start is pending', () async {
     final startCompleter = Completer<void>();
@@ -100,13 +134,112 @@ void main() {
 
     expect(sensor.stopListeningCalled, isFalse);
 
-    final stopped = bloc.stream.firstWhere((state) => state is CadenceInitial);
+    final stopped = bloc.stream.firstWhere(
+      (state) => state is CadenceLoaded && state.currentState == 'stopped',
+    );
     startCompleter.complete();
     await stopped;
     await Future<void>.delayed(Duration.zero);
 
     expect(sensor.stopListeningCalled, isTrue);
-    expect(states, [isA<CadenceLoading>(), isA<CadenceInitial>()]);
+    expect(states, [
+      isA<CadenceLoading>(),
+      isA<CadenceLoaded>().having(
+        (state) => state.currentState,
+        'currentState',
+        'stopped',
+      ),
+    ]);
+  });
+
+  test('queued sensor data cannot overwrite the stopped phase', () async {
+    final sensor = _FakeSensorService();
+    final bloc = CadenceBloc(sensorService: sensor);
+    final states = <CadenceState>[];
+    addTearDown(() async {
+      await bloc.close();
+      await sensor.close();
+    });
+
+    await _start(bloc);
+    final subscription = bloc.stream.listen(states.add);
+    addTearDown(subscription.cancel);
+
+    final restarted = bloc.stream.firstWhere(
+      (state) => state is CadenceLoading,
+    );
+    bloc.add(StopCadenceDetection());
+    _emitSamples(sensor, (_) => 9.81);
+    bloc.add(StartCadenceDetection());
+    await restarted;
+
+    expect(
+      states.whereType<CadenceLoaded>().map((state) => state.currentState),
+      ['stopped'],
+    );
+  });
+
+  test('restores a notification stop queued before bloc registration',
+      () async {
+    final pendingStop = Completer<bool>();
+    final sensor = _FakeSensorService();
+    final trackingService = _FakeTrackingServiceController(
+      pendingStop: pendingStop.future,
+    );
+    final bloc = CadenceBloc(
+      sensorService: sensor,
+      trackingService: trackingService,
+    );
+    addTearDown(() async {
+      await bloc.close();
+      await sensor.close();
+    });
+
+    await _start(bloc);
+    final stopped = bloc.stream.firstWhere(
+      (state) => state is CadenceLoaded && state.currentState == 'stopped',
+    );
+    pendingStop.complete(true);
+    await stopped;
+
+    expect(trackingService.stopCalls, 1);
+    expect(trackingService.clearPendingStopCalls, 1);
+    expect(trackingService.showStoppedNotificationCalls, 1);
+    expect(sensor.stopListeningCalls, 1);
+  });
+
+  test('failed foreground stop remains retryable', () async {
+    final sensor = _FakeSensorService();
+    final trackingService = _FakeTrackingServiceController(
+      stopResults: [false, true],
+    );
+    final bloc = CadenceBloc(
+      sensorService: sensor,
+      trackingService: trackingService,
+    );
+    addTearDown(() async {
+      await bloc.close();
+      await sensor.close();
+    });
+
+    await _start(bloc);
+    final stopped = bloc.stream.firstWhere(
+      (state) => state is CadenceLoaded && state.currentState == 'stopped',
+    );
+    bloc.add(StopCadenceDetection());
+    await trackingService.firstStopInvoked.future;
+    await Future<void>.delayed(Duration.zero);
+
+    expect(bloc.state, isA<CadenceLoading>());
+    expect(sensor.stopListeningCalls, 0);
+
+    bloc.add(StopCadenceDetection());
+    await stopped;
+
+    expect(trackingService.stopCalls, 2);
+    expect(trackingService.showStoppedNotificationCalls, 1);
+    expect(trackingService.clearPendingStopCalls, 1);
+    expect(sensor.stopListeningCalls, 1);
   });
 }
 
@@ -147,8 +280,11 @@ class _FakeSensorService implements SensorService {
 
   final Completer<void>? startCompleter;
   final startInvoked = Completer<void>();
-  var startListeningCalled = false;
-  var stopListeningCalled = false;
+  var startListeningCalls = 0;
+  var stopListeningCalls = 0;
+
+  bool get startListeningCalled => startListeningCalls > 0;
+  bool get stopListeningCalled => stopListeningCalls > 0;
 
   final _controller = StreamController<AccelerometerEvent>.broadcast(
     sync: true,
@@ -163,13 +299,66 @@ class _FakeSensorService implements SensorService {
 
   @override
   Future<void> startListening() async {
-    startListeningCalled = true;
+    startListeningCalls++;
     if (!startInvoked.isCompleted) startInvoked.complete();
     if (startCompleter != null) await startCompleter!.future;
   }
 
   @override
   void stopListening() {
-    stopListeningCalled = true;
+    stopListeningCalls++;
   }
+}
+
+class _FakeTrackingServiceController extends TrackingServiceController {
+  _FakeTrackingServiceController({
+    Future<bool>? pendingStop,
+    this.stopResults = const [true],
+  }) : pendingStop = pendingStop ?? Future<bool>.value(false);
+
+  final Future<bool> pendingStop;
+  final List<bool> stopResults;
+  final firstStopInvoked = Completer<void>();
+  var stopCalls = 0;
+  var clearPendingStopCalls = 0;
+  var showStoppedNotificationCalls = 0;
+
+  @override
+  void addStopTrackingCallback(void Function(Object data) callback) {}
+
+  @override
+  void removeStopTrackingCallback(void Function(Object data) callback) {}
+
+  @override
+  void setStartHandler(void Function() handler) {}
+
+  @override
+  void clearStartHandler() {}
+
+  @override
+  Future<bool> hasPendingStop() => pendingStop;
+
+  @override
+  Future<void> clearPendingStop() async {
+    clearPendingStopCalls++;
+  }
+
+  @override
+  Future<void> startTracking() async {}
+
+  @override
+  Future<bool> stopTracking() async {
+    stopCalls++;
+    if (!firstStopInvoked.isCompleted) firstStopInvoked.complete();
+    final resultIndex = stopCalls - 1;
+    return resultIndex < stopResults.length ? stopResults[resultIndex] : true;
+  }
+
+  @override
+  Future<void> showStoppedNotification() async {
+    showStoppedNotificationCalls++;
+  }
+
+  @override
+  Future<void> clearStoppedNotification() async {}
 }

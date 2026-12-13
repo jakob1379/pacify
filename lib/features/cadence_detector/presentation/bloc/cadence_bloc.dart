@@ -4,7 +4,7 @@ import 'dart:math';
 
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
-import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:pacify/features/cadence_detector/data/services/foreground_service.dart';
 import 'package:pacify/features/cadence_detector/data/services/sensor_service.dart';
 import 'package:pacify/features/cadence_detector/data/utils/amdf_processor.dart';
 import 'package:pacify/features/cadence_detector/data/utils/kalman_filter.dart';
@@ -17,14 +17,29 @@ const int windowSize = 256;
 const double pauseDurationSeconds = 15;
 
 class CadenceBloc extends Bloc<CadenceEvent, CadenceState> {
-  CadenceBloc({required this.sensorService}) : super(CadenceInitial()) {
+  CadenceBloc({
+    required this.sensorService,
+    TrackingServiceController? trackingService,
+  })  : _trackingService = trackingService ??
+            (Platform.isAndroid ? const TrackingServiceController() : null),
+        super(CadenceInitial()) {
     on<CadenceEvent>(
       _onCadenceEvent,
       transformer: (events, mapper) => events.asyncExpand(mapper),
     );
+
+    final trackingService = _trackingService;
+    if (trackingService != null) {
+      trackingService.addStopTrackingCallback(_onNotificationCommand);
+      trackingService.setStartHandler(() {
+        if (!isClosed) add(StartCadenceDetection());
+      });
+      unawaited(_restorePendingNotificationStop());
+    }
   }
 
   final SensorService sensorService;
+  final TrackingServiceController? _trackingService;
   final ScalarKalmanFilter _kalmanFilter = ScalarKalmanFilter();
   final List<double> _accelerometerData = [];
 
@@ -56,18 +71,16 @@ class CadenceBloc extends Bloc<CadenceEvent, CadenceState> {
     StartCadenceDetection event,
     Emitter<CadenceState> emit,
   ) async {
+    if (_accelerometerSubscription != null) return;
+
     _resetDetection();
     try {
       await _startListening();
+      await _trackingService?.startTracking();
     } catch (_) {
+      await _stopListening();
       emit(const CadenceError('Unable to start cadence detection'));
       return;
-    }
-    if (Platform.isAndroid) {
-      FlutterForegroundTask.startService(
-        notificationTitle: 'Cadence Detection Active',
-        notificationText: 'Tap to return to the app',
-      );
     }
     emit(CadenceLoading());
   }
@@ -76,9 +89,37 @@ class CadenceBloc extends Bloc<CadenceEvent, CadenceState> {
     StopCadenceDetection event,
     Emitter<CadenceState> emit,
   ) async {
+    final trackingService = _trackingService;
+    if (_samplingPhase == 'stopped') {
+      await trackingService?.clearPendingStop();
+      return;
+    }
+    if (trackingService != null && !await trackingService.stopTracking()) {
+      return;
+    }
+
     await _stopListening();
-    if (Platform.isAndroid) FlutterForegroundTask.stopService();
-    emit(CadenceInitial());
+    _samplingPhase = 'stopped';
+    if (trackingService != null) {
+      await trackingService.clearPendingStop();
+      await trackingService.showStoppedNotification();
+    }
+    emit(_loadedState());
+  }
+
+  void _onNotificationCommand(Object data) {
+    if (data == stopTrackingCommand && !isClosed) {
+      add(StopCadenceDetection());
+    }
+  }
+
+  Future<void> _restorePendingNotificationStop() async {
+    final trackingService = _trackingService;
+    if (trackingService == null) return;
+
+    if (await trackingService.hasPendingStop() && !isClosed) {
+      add(StopCadenceDetection());
+    }
   }
 
   void _resetDetection() {
@@ -138,6 +179,8 @@ class CadenceBloc extends Bloc<CadenceEvent, CadenceState> {
     _NewAccelerometerData event,
     Emitter<CadenceState> emit,
   ) {
+    if (_samplingPhase == 'stopped') return;
+
     final data = event.data;
     if (_resumeSamplingIfDue(data.timestamp)) emit(_loadedState());
     if (_samplingPhase == 'paused') {
@@ -207,7 +250,15 @@ class CadenceBloc extends Bloc<CadenceEvent, CadenceState> {
   @override
   Future<void> close() async {
     await _stopListening();
-    if (Platform.isAndroid) FlutterForegroundTask.stopService();
+    final trackingService = _trackingService;
+    if (trackingService != null) {
+      trackingService.removeStopTrackingCallback(_onNotificationCommand);
+      trackingService.clearStartHandler();
+      if (await trackingService.stopTracking()) {
+        await trackingService.clearPendingStop();
+        await trackingService.clearStoppedNotification();
+      }
+    }
     return super.close();
   }
 }
