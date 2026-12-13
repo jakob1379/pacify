@@ -49,3 +49,7 @@ app.*.map.json
 *~
 .envrc
 .direnv
+
+# Local code-health reports
+/.desloppify/
+/scorecard.png

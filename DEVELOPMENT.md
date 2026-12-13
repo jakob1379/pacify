@@ -7,6 +7,7 @@ This guide covers how to set up, build, and run the Pacify app on Android and iO
 ### Flutter SDK
 - Flutter 3.38.3 or later (check with `flutter --version`)
 - Dart SDK included with Flutter
+- Just command runner (included in the Nix development environment)
 
 ### Android Development
 - **Android Studio** (recommended) or VS Code with Flutter/Dart plugins
@@ -27,14 +28,15 @@ nix develop
 
 The flake includes:
 - Android SDK with API 36 and 35
+- Android NDK 28.2.13676358
 - Android emulator (version 35.3.11) and system images (Google APIs Playstore)
-- Flutter, Java JDK 17, Android Studio, and Gradle
+- Flutter, Java JDK 17, Android Studio, Gradle, and Just
 - All necessary dependencies for Android development
 
 To customize the environment (e.g., change platform versions, add NDK), modify `flake.nix`:
 - Update `platformVersions` array
 - Adjust `emulatorVersion` if needed
-- Set `includeNDK = true` for native development
+- Update `ndkVersions` when Flutter changes its required NDK
 
 ## Setting Up
 
@@ -46,7 +48,7 @@ To customize the environment (e.g., change platform versions, add NDK), modify `
 
 2. **Install dependencies**
    ```bash
-   flutter pub get
+   just setup
    ```
 
 3. **Verify setup**
@@ -69,8 +71,8 @@ To customize the environment (e.g., change platform versions, add NDK), modify `
    # Using Flutter CLI
    flutter run -d android
 
-   # Using Makefile
-   make run-android
+   # Using Just
+   just run-android
    ```
 
 ### Running on Physical Android Device
@@ -86,29 +88,35 @@ To customize the environment (e.g., change platform versions, add NDK), modify `
 
    # Run the app
    flutter run -d <device-id>
+
+   # Or build and install a debug build
+   just install
+
+# Use a local release-mode build instead
+just install --release
    ```
 
 ### Building for Android
 
 ```bash
 # Debug APK (for testing)
-flutter build apk
+flutter build apk --debug
 
-# Release APK (for distribution)
+# Release-mode APK (debug-signed; local testing only)
 flutter build apk --release
 
-# App Bundle (for Google Play)
+# Release-mode App Bundle (configure release signing before distribution)
 flutter build appbundle --release
 
-# Using Makefile
-make build-android
+# Using Just
+just build-android
 ```
 
 ### Android-Specific Notes
 
 - **Foreground Service**: The app uses a foreground service for continuous sensor reading on Android. This requires the `FOREGROUND_SERVICE` permission and shows a persistent notification while active.
 - **Sensor Access**: The app uses accelerometer data (normal permission, no runtime request needed).
-- **Simulated Mode**: By default, the app uses simulated sensor data. To use real accelerometer, change `_useSimulation = false` in `cadence_page.dart`.
+- **Simulated Mode**: The app uses the real accelerometer by default. To use simulated sensor data, change `_useSimulation = true` in `cadence_page.dart`.
 
 ## iOS Development
 
@@ -124,8 +132,9 @@ make build-android
    # Using Flutter CLI
    flutter run -d ios
 
-   # Using Makefile
-   make run-ios
+   # Using Just
+   flutter devices
+   just run-ios <simulator-id>
    ```
 
 ### Running on Physical iOS Device (macOS only)
@@ -138,6 +147,7 @@ make build-android
 2. **Run the app**
    ```bash
    flutter run -d <device-id>
+   just run-ios <device-id>
    ```
 
 ### Building for iOS
@@ -149,8 +159,8 @@ flutter build ios --debug
 # Release build (requires macOS and Xcode)
 flutter build ios --release
 
-# Using Makefile
-make build-ios
+# Using Just
+just build-ios
 ```
 
 ### iOS-Specific Notes
@@ -179,28 +189,28 @@ flutter run -d linux
 
 ## Development Workflow
 
-### Using Makefile Commands
+### Using Justfile Commands
 
-The project includes a Makefile with common tasks:
+The project includes a `justfile` with common tasks:
 
 ```bash
 # Install dependencies and generate code
-make setup
+just setup
 
 # Run static analysis
-make analyze
+just analyze
 
 # Format code
-make format
+just format
 
 # Run tests
-make test
+just test
 
 # Clean build artifacts
-make clean
+just clean
 
 # See all available commands
-make help
+just
 ```
 
 ### Code Structure
@@ -215,13 +225,13 @@ make help
 
 The app supports two sensor modes:
 
-1. **Simulated Mode** (default): Generates synthetic accelerometer data for testing
+1. **Simulated Mode**: Generates synthetic accelerometer data for testing
    ```dart
    // In cadence_page.dart
-   static const bool _useSimulation = true;  // Change to false for real sensor
+   static const bool _useSimulation = true;
    ```
 
-2. **Real Sensor Mode**: Uses device accelerometer (requires physical device)
+2. **Real Sensor Mode** (default): Uses device accelerometer (requires physical device)
    ```dart
    static const bool _useSimulation = false;
    ```
@@ -231,7 +241,7 @@ The app supports two sensor modes:
 ## Platform-Specific Configuration
 
 ### Android (`android/app/build.gradle` & `AndroidManifest.xml`)
-- Minimum SDK: 21
+- Minimum SDK: 24
 - Target SDK: 36
 - Foreground service permission
 - Accelerometer permission
@@ -265,8 +275,8 @@ flutter run -d all
 
 **"Gradle build failed"**
 ```bash
-# Clean gradle cache
-make clean-gradle
+# Clean Gradle project build outputs
+just clean-gradle
 
 # Accept Android licenses
 flutter doctor --android-licenses
@@ -300,7 +310,7 @@ flutter pub get
 
 **"Build runner conflicts"**
 ```bash
-make gen-clean
+just gen-clean
 ```
 
 ## Deployment
