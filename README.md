@@ -1,7 +1,8 @@
 # Pacify
 
 Pacify is a mobile app that estimates your running pace in steps per minute
-(SPM) from your phone's accelerometer.
+(SPM) from your phone's accelerometer and connects to Spotify to match playback
+to your pace.
 
 [![CI](https://github.com/jakob1379/pacify/actions/workflows/ci.yml/badge.svg)](https://github.com/jakob1379/pacify/actions/workflows/ci.yml)
 
@@ -12,12 +13,15 @@ Pacify is a mobile app that estimates your running pace in steps per minute
 
 ## Quick start
 
-```bash
-# Install dependencies
-flutter pub get
+The `justfile` recipes require a POSIX shell through the Nix development
+environment (Linux, macOS, or WSL); native Windows shells are not supported.
 
-# Run the app
-flutter run
+```bash
+# Build and install a debug build on the attached Android device
+just install
+
+# Or install a local release-mode build
+just install --release
 ```
 
 Build, emulator and per-platform setup are in [DEVELOPMENT.md](DEVELOPMENT.md).
@@ -42,9 +46,40 @@ signal. Each measurement goes through these steps:
 5. **Pause.** The app waits 15 seconds, keeps the last pace on screen, then
    starts a fresh window.
 
+## Spotify setup
+
+On Android, Pacify connects through the installed Spotify app using Spotify
+App Remote. If native connection is unavailable, it falls back to Spotify's
+Authorization Code flow with PKCE in the browser. The mobile app uses only the
+public client ID and never embeds a client secret.
+
+In the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard),
+add an Android app with package `com.jgalabs.pacify` and its SHA-1 signing
+fingerprint, then add this redirect URI:
+
+```text
+http://127.0.0.1:8888/callback
+```
+
+The current Nix dev-build fingerprint is
+`2C:05:BC:04:1F:A1:D4:1B:5A:8E:F9:95:59:3C:D2:D1:CA:99:FA:2A`.
+Use `cd android && ./gradlew signingReport` to verify the fingerprint for
+another signing key. Release-mode builds currently use the debug signing key
+and are intended for local testing, not distribution.
+
+To use another Spotify app, override the bundled development client ID:
+
+```bash
+flutter run --dart-define=SPOTIFY_CLIENT_ID=your_client_id
+```
+
+Spotify Premium is required for playback control.
+
 ## Features
 
 - Real-time pace estimation using AMDF and Kalman filtering
+- Start/stop tracking controls with Android foreground service support
+- Optional Spotify app connection with secure OAuth PKCE fallback
 - Diagnostics page with the motion trace, the AMDF similarity across BPM, raw
   and filtered BPM, confidence and uncertainty
 - Simulated sensor mode for testing without hardware
@@ -64,7 +99,7 @@ To use simulated data, set `_useSimulation = true` in
 ## Development
 
 See [DEVELOPMENT.md](DEVELOPMENT.md) for prerequisites, the Nix dev shell,
-Makefile targets, tests and troubleshooting.
+justfile targets, tests and troubleshooting.
 
 ## License
 

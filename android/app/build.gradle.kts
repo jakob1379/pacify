@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -41,4 +43,29 @@ android {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    implementation(files("libs/spotify-app-remote-release-0.8.0.aar"))
+    implementation("com.google.code.gson:gson:2.13.2")
+}
+
+val spotifyAppRemote = file("libs/spotify-app-remote-release-0.8.0.aar")
+val verifySpotifyAppRemote by tasks.registering {
+    inputs.file(spotifyAppRemote)
+    doLast {
+        val actual =
+            MessageDigest.getInstance("SHA-256")
+                .digest(spotifyAppRemote.readBytes())
+                .joinToString("") {
+                    (it.toInt() and 0xff).toString(16).padStart(2, '0')
+                }
+        check(actual == "b5a6dd880eaf01f63a871cba9ef7af77c341f8a94ffc8fdf2e9021f9a9d4c198") {
+            "Spotify App Remote artifact checksum mismatch."
+        }
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn(verifySpotifyAppRemote)
 }
