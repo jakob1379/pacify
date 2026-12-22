@@ -329,6 +329,9 @@ class SpotifyAuthService implements SpotifyConnection {
       await _replyToBrowser(callback.response, success: true);
       // Android 15+ blocks network access while the browser covers the app.
       await _waitUntilForeground().timeout(authorizationTimeout);
+      if (connectionVersion != _connectionVersion) {
+        throw const SpotifyAuthException('Spotify connection was cancelled.');
+      }
       final tokenResponse = await _dio.post<Map<String, dynamic>>(
         _tokenEndpoint,
         data: {

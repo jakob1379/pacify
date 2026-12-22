@@ -745,6 +745,59 @@ void main() {
     expect(tokenRequests, 1);
   });
 
+  test('disconnect before returning to Pacify stops the code exchange',
+      () async {
+    final browserDone = Completer<void>();
+    final foreground = Completer<void>();
+    var tokenRequests = 0;
+    final service = SpotifyAuthService(
+      clientId: 'test-client',
+      dio: Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              tokenRequests++;
+              handler.reject(DioException(requestOptions: options));
+            },
+          ),
+        ),
+      tokenStore: _MemoryTokenStore(),
+      waitUntilForeground: () {
+        browserDone.complete();
+        return foreground.future;
+      },
+      connectToSpotifyApp: (_, __, ___) async => false,
+      disconnectFromSpotifyApp: () async {},
+      launchBrowser: (uri) async {
+        unawaited(
+          _readCallback(
+            Uri.parse(uri.queryParameters['redirect_uri']!),
+            code: 'authorization-code',
+            state: uri.queryParameters['state']!,
+          ),
+        );
+        return true;
+      },
+    );
+
+    final connection = expectLater(
+      service.connect(),
+      throwsA(
+        isA<SpotifyAuthException>().having(
+          (error) => error.message,
+          'message',
+          'Spotify connection was cancelled.',
+        ),
+      ),
+    );
+    await browserDone.future;
+    await service.disconnect();
+    foreground.complete();
+
+    await connection;
+    expect(tokenRequests, 0);
+  });
+
   test('connect reports denied and incomplete callbacks', () async {
     final failures = <({String? code, String? error, String message})>[
       (code: null, error: 'access_denied', message: 'cancelled'),
