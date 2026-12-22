@@ -84,6 +84,7 @@ Spotify Premium is required for playback control.
 - Real-time pace estimation using AMDF and Kalman filtering
 - Start/stop tracking controls with Android foreground service support
 - Optional Spotify app connection with secure OAuth PKCE fallback
+- Run recorder that saves raw motion data to a CSV file you can share
 - Diagnostics page with the motion trace, the AMDF similarity across BPM, raw
   and filtered BPM, confidence and uncertainty
 - Simulated sensor mode for testing without hardware
