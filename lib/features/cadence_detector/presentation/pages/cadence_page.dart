@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:pacify/features/cadence_detector/data/services/run_recorder.dart';
 import 'package:pacify/features/cadence_detector/data/services/sensor_service.dart';
 import 'package:pacify/features/cadence_detector/presentation/bloc/cadence_bloc.dart';
 import 'package:pacify/features/cadence_detector/presentation/pages/cadence_debug_page.dart';
+import 'package:pacify/features/cadence_detector/presentation/pages/run_recorder_page.dart';
 
 class CadencePage extends StatelessWidget {
   const CadencePage({super.key, this.onOpenSettings, this.bloc});
@@ -24,13 +26,16 @@ class CadencePage extends StatelessWidget {
       );
     }
 
-    return BlocProvider(
-      create: (context) {
-        return CadenceBloc(
-          sensorService: SensorService.create(useSimulation: _useSimulation),
-        )..add(StartCadenceDetection());
-      },
-      child: _CadencePageContent(onOpenSettings: onOpenSettings),
+    return RepositoryProvider(
+      create: (context) => RunRecorder(
+        SensorService.create(useSimulation: _useSimulation),
+      ),
+      child: BlocProvider(
+        create: (context) => CadenceBloc(
+          sensorService: context.read<RunRecorder>(),
+        )..add(StartCadenceDetection()),
+        child: _CadencePageContent(onOpenSettings: onOpenSettings),
+      ),
     );
   }
 }
@@ -212,6 +217,25 @@ class _Header extends StatelessWidget {
               },
             ),
           ),
+        SizedBox.square(
+          dimension: 48,
+          child: IconButton(
+            tooltip: 'Record a run',
+            icon: const Icon(Icons.fiber_manual_record_outlined),
+            onPressed: () {
+              final bloc = context.read<CadenceBloc>();
+              final recorder = context.read<RunRecorder>();
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (context) => RunRecorderPage(
+                    recorder: recorder,
+                    startTracking: () => bloc.add(StartCadenceDetection()),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
         if (onOpenSettings != null)
           SizedBox.square(
             dimension: 48,
