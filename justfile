@@ -45,21 +45,24 @@ clean-gradle:
 stop-gradle:
     cd android && ./gradlew --stop
 
-# Run on the automatically selected device (dev flavor when an Android device is attached).
+# Always dev: when an install fails, flutter run uninstalls the app and deletes its data.
+
+# Run the dev flavor on the automatically selected device (for iOS use run-ios).
 run: setup
-    flutter run $(adb devices 2>/dev/null | awk 'NR > 1 && $2 == "device" {print "--flavor dev"; exit}')
+    flutter run --flavor dev
 
 # Run on iOS.
+[macos]
 run-ios device_id: setup
     flutter run -d "{{ device_id }}"
 
-# Run on Android (flavor: dev or prod).
-run-android flavor="dev": setup
+# Run the dev flavor on Android.
+run-android: setup
     #!/usr/bin/env bash
     set -euo pipefail
     device="$(adb devices | awk 'NR > 1 && $2 == "device" {print $1; exit}')"
     if [[ -z "$device" ]]; then echo "No attached Android device." >&2; exit 1; fi
-    flutter run -d "$device" --flavor "{{ flavor }}"
+    flutter run -d "$device" --flavor dev
 
 # Build and update an attached Android device (debug dev by default).
 install mode="--debug" flavor="dev": get

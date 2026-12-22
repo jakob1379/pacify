@@ -52,4 +52,8 @@ commit $'fix: rename\n\nBREAKING CHANGE: old name is gone'
 expect "breaking change in the footer" v0.4.0
 git -C "$repo" tag v0.4.0
 commit $'ci: squash of several commits\n\n* feat: listed in the body\n\n* fix: also listed'
-expect "squash body does not count" ""
+expect "listed commits in a squash body do not count" ""
+commit $'Revert "feat: something"'
+expect "revert" ""
+commit $'ci: squash\n\nfix: a body line of its own'
+expect "body line that starts with a type" v0.4.1

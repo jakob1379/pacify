@@ -74,14 +74,6 @@
               # Without package_config.json, dart format assumes the newest language version and reformats every file.
               entry = "${pkgs.dart}/bin/dart format --language-version=3.0 --output=none --set-exit-if-changed";
             };
-            # Needs pub packages, so it runs on push and never in the Nix sandbox.
-            flutter-analyze = {
-              enable = true;
-              entry = "flutter analyze";
-              always_run = true;
-              pass_filenames = false;
-              stages = [ "pre-push" ];
-            };
           };
         };
 
@@ -127,7 +119,11 @@
           ];
 
           shellHook = ''
+            # git-hooks.nix sets a relative hooksPath, which linked worktrees can't resolve. The default path is shared.
+            git config --local --unset-all core.hooksPath || true
             ${preCommit.shellHook}
+            git config --local --unset-all core.hooksPath || true
+            prek install --quiet --overwrite --allow-missing-config -c .pre-commit-config.yaml -t pre-commit -t commit-msg
             export PATH="${androidSdkRoot}/platform-tools:${androidSdkRoot}/emulator:${androidSdkRoot}/cmdline-tools/latest/bin:$PATH"
             export ANDROID_USER_HOME="$HOME/.android-studio-nix"
             export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"

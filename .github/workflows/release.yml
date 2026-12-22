@@ -69,6 +69,20 @@ jobs:
             exit 1
           fi
 
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that the tag is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$TAG is not on main, so it will not be signed."
+            exit 1
+          fi
+
       - name: Check the secrets
         id: secrets
         env:
@@ -92,14 +106,6 @@ jobs:
             exit 0
           fi
           echo "upload=true" >> "$GITHUB_OUTPUT"
-
-      - name: Checkout
-        if: steps.secrets.outputs.build
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          ref: refs/tags/${{ env.TAG }}
-          fetch-depth: 0
-          persist-credentials: false
 
       - name: Setup Java
         if: steps.secrets.outputs.build

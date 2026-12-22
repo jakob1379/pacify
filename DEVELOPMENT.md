@@ -27,9 +27,9 @@ nix develop
 ```
 
 The dev shell also installs the Git hooks from `flake.nix`: formatting, workflow
-linting, a secret scan and a conventional commit check, plus `flutter analyze`
-before a push. Enter it once in every clone and worktree, because it writes the
-hook config there. CI runs the same commit hooks with
+linting, a secret scan and a conventional commit check. They run in every clone
+and worktree where you entered the dev shell once; other worktrees commit
+without them. CI runs the same hooks with
 `nix build --no-link .#checks.x86_64-linux.pre-commit`.
 
 The flake includes:
@@ -77,7 +77,7 @@ To customize the environment (e.g., change platform versions, add NDK), modify `
    # Using Flutter CLI
    flutter run -d android --flavor dev
 
-   # Using Just (dev by default, or: just run-android prod)
+   # Using Just
    just run-android
    ```
 
@@ -106,6 +106,10 @@ To customize the environment (e.g., change platform versions, add NDK), modify `
 
 There are two flavors that install next to each other. Android builds always
 need one: the `just` recipes use `dev`, and `flutter` commands need `--flavor`.
+
+**Never use `flutter run` or `flutter install` with `prod` or without a flavor on
+a phone with recordings you want to keep.** They can uninstall the app, which
+deletes its data. `just install --release prod` is safe: it fails instead.
 
 | Flavor | Package                  | Launcher name | Release signing |
 | ------ | ------------------------ | ------------- | --------------- |
@@ -269,7 +273,7 @@ flutter test
 
 ### Integration Tests
 ```bash
-flutter test integration_test/
+flutter test integration_test/ --flavor dev
 ```
 
 ### Running on Multiple Devices
@@ -329,7 +333,8 @@ Every push to `main` runs [release.yml](.github/workflows/release.yml):
 1. Commitizen reads the commits since the last tag. `feat` and breaking changes
    raise the minor version while Pacify is pre-1.0; `fix`, `perf` and `refactor`
    raise the patch version. Anything else releases nothing. PRs are squash-merged,
-   so the PR title decides, and CI checks it.
+   so the PR title decides, and CI checks it. Body lines count too: one that
+   starts with `fix:` or `BREAKING CHANGE:` also releases.
 2. The workflow creates the tag and a GitHub Release with generated notes. Git
    tags are the only source of the version: `version` in `pubspec.yaml` is a
    placeholder for local builds.
@@ -345,7 +350,10 @@ gh workflow run release.yml -f tag=v0.2.0
 ```
 
 Google Play accepts each version code once, so this fails for a tag that was
-already uploaded.
+already uploaded. After a failed deploy, use this or "Re-run failed jobs";
+"Re-run all jobs" skips the deploy because the tag already exists.
+
+Undo a bad release with a PR titled `fix: ...`. `Revert "..."` releases nothing.
 
 ### One-time owner setup
 
@@ -376,6 +384,9 @@ already uploaded.
    gh secret set ANDROID_KEY_PASSWORD --env google-play
    ```
 
+   Keep the keystore and its password, with a backup outside this machine: every
+   upload must be signed with this key.
+
 3. Deploy the latest tag again with the command above. Without
    `PLAY_SERVICE_ACCOUNT_JSON` it only builds. Download the signed bundle from
    the run.
@@ -383,6 +394,11 @@ already uploaded.
 4. In Play Console, create the app, accept Play App Signing and upload that bundle
    to internal testing by hand. The API
    [only works after a first manual upload](https://developers.google.com/android-publisher/edits).
+
+   **Before the first install from Play, save your recordings.** The old
+   debug-signed app must be uninstalled first, and that deletes them. Open the old
+   app, go to Record a run, tap Share all, and check that the files arrived. Only
+   then uninstall it.
 
 5. Fill in the app content forms: the
    [`health` foreground service](https://support.google.com/googleplay/android-developer/answer/13392821)
@@ -392,11 +408,12 @@ already uploaded.
 
 6. Create a Google Cloud service account with a JSON key, enable the
    [Google Play Android Developer API](https://developers.google.com/android-publisher/getting_started),
-   invite the account in Play Console with permission to release to testing tracks,
-   then:
+   invite the account in Play Console with permission to release to testing tracks.
+   Save the key outside the repo, set the secret, then delete the file:
 
    ```bash
-   gh secret set PLAY_SERVICE_ACCOUNT_JSON --env google-play < service-account.json
+   gh secret set PLAY_SERVICE_ACCOUNT_JSON --env google-play < ~/pacify-play.json
+   rm ~/pacify-play.json
    ```
 
    Google rejects finished releases while the app still has the Draft status. Until
@@ -417,6 +434,10 @@ already uploaded.
    | `com.jgalabs.pacify.dev` | Debug key: `cd android && ./gradlew signingReport`             |
    | `com.jgalabs.pacify`     | App signing key: Play Console, App integrity, Play App Signing |
    | `com.jgalabs.pacify`     | Upload key, for prod builds installed without Play             |
+
+8. In the [`sane main` ruleset](https://github.com/jakob1379/pacify/rules/25788804),
+   add `pr-title`, `android` and `hooks` to the required status checks. Until then,
+   a failing one does not block a merge.
 
 New personal developer accounts also need
 [12 testers in a closed test for 14 days](https://support.google.com/googleplay/android-developer/answer/14151465)
