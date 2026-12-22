@@ -1,14 +1,10 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
 const trackingNotificationId = 1000;
 const stopTrackingCommand = 'stopTracking';
 const _pendingStopTrackingKey = 'pendingStopTracking';
-const _trackingNotificationChannel = MethodChannel(
-  'com.jgalabs.pacify/tracking',
-);
 
 void initializeForegroundService() {
   FlutterForegroundTask.initCommunicationPort();
@@ -78,14 +74,6 @@ class TrackingServiceController {
     FlutterForegroundTask.removeTaskDataCallback(callback);
   }
 
-  void setStartHandler(void Function() handler) {
-    setStartTrackingHandler(handler);
-  }
-
-  void clearStartHandler() {
-    clearStartTrackingHandler();
-  }
-
   Future<bool> hasPendingStop() async {
     try {
       return await FlutterForegroundTask.getData<bool>(
@@ -112,7 +100,6 @@ class TrackingServiceController {
       await FlutterForegroundTask.requestNotificationPermission();
     }
 
-    await clearStoppedTrackingNotification();
     final result = await FlutterForegroundTask.isRunningService
         ? await FlutterForegroundTask.updateService(
             notificationTitle: 'Pace tracking active',
@@ -140,59 +127,5 @@ class TrackingServiceController {
     } catch (_) {
       return false;
     }
-  }
-
-  Future<void> showStoppedNotification() {
-    return showStoppedTrackingNotification();
-  }
-
-  Future<void> clearStoppedNotification() {
-    return clearStoppedTrackingNotification();
-  }
-}
-
-void setStartTrackingHandler(void Function() handler) {
-  unawaited(_setStartTrackingHandler(handler));
-}
-
-void clearStartTrackingHandler() {
-  _trackingNotificationChannel.setMethodCallHandler(null);
-  unawaited(_setStartTrackingHandlerReady(false));
-}
-
-Future<void> _setStartTrackingHandler(void Function() handler) async {
-  _trackingNotificationChannel.setMethodCallHandler((call) async {
-    if (call.method == 'startTracking') handler();
-  });
-  await _setStartTrackingHandlerReady(true);
-}
-
-Future<void> _setStartTrackingHandlerReady(bool isReady) async {
-  try {
-    await _trackingNotificationChannel.invokeMethod<void>(
-      isReady ? 'startTrackingHandlerReady' : 'startTrackingHandlerCleared',
-    );
-  } on MissingPluginException {
-    // Notification controls are Android-only.
-  } on PlatformException {
-    // A later handler registration or notification tap can retry delivery.
-  }
-}
-
-Future<void> clearStoppedTrackingNotification() async {
-  await _updateStoppedTrackingNotification('clearStoppedNotification');
-}
-
-Future<void> showStoppedTrackingNotification() async {
-  await _updateStoppedTrackingNotification('showStoppedNotification');
-}
-
-Future<void> _updateStoppedTrackingNotification(String method) async {
-  try {
-    await _trackingNotificationChannel.invokeMethod<void>(method);
-  } on MissingPluginException {
-    // Notification controls are Android-only.
-  } on PlatformException {
-    // Tracking remains usable from the app if the notification cannot update.
   }
 }

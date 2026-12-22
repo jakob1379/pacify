@@ -31,9 +31,6 @@ class CadenceBloc extends Bloc<CadenceEvent, CadenceState> {
     final trackingService = _trackingService;
     if (trackingService != null) {
       trackingService.addStopTrackingCallback(_onNotificationCommand);
-      trackingService.setStartHandler(() {
-        if (!isClosed) add(StartCadenceDetection());
-      });
       unawaited(_restorePendingNotificationStop());
     }
   }
@@ -102,7 +99,6 @@ class CadenceBloc extends Bloc<CadenceEvent, CadenceState> {
     _samplingPhase = 'stopped';
     if (trackingService != null) {
       await trackingService.clearPendingStop();
-      await trackingService.showStoppedNotification();
     }
     emit(_loadedState());
   }
@@ -253,10 +249,8 @@ class CadenceBloc extends Bloc<CadenceEvent, CadenceState> {
     final trackingService = _trackingService;
     if (trackingService != null) {
       trackingService.removeStopTrackingCallback(_onNotificationCommand);
-      trackingService.clearStartHandler();
       if (await trackingService.stopTracking()) {
         await trackingService.clearPendingStop();
-        await trackingService.clearStoppedNotification();
       }
     }
     return super.close();
