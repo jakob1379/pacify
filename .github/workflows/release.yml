@@ -13,9 +13,9 @@ on:
 
 permissions: {}
 
-# One queue for release and deploy: a newer push replaces a waiting one before it creates a tag.
+# A newer push replaces a waiting one before it creates a tag. Manual runs queue apart, so neither drops the other.
 concurrency:
-  group: release
+  group: release-${{ github.event_name }}
 
 jobs:
   release:
