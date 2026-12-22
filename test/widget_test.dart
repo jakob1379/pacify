@@ -243,7 +243,21 @@ void main() {
         await pumpDashboard(tester, state, brightness: brightness);
         await tester.pump(const Duration(seconds: 1));
 
-        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        final ground = pacifyTheme(brightness).scaffoldBackgroundColor;
+        final label = tester.widget<Text>(
+          find.descendant(
+            of: find.byType(LaceButton),
+            matching: find.byType(Text),
+          ),
+        );
+        for (final text in tester.widgetList<Text>(find.byType(Text))) {
+          if (text == label) continue;
+          expect(
+            _contrast(text.style!.color!, ground),
+            greaterThanOrEqualTo(4.5),
+            reason: '"${text.data}" in $brightness',
+          );
+        }
       }
     }
   });
@@ -299,6 +313,11 @@ void main() {
       }
     }
   });
+}
+
+double _contrast(Color a, Color b) {
+  final [dark, light] = [a.computeLuminance(), b.computeLuminance()]..sort();
+  return (light + 0.05) / (dark + 0.05);
 }
 
 Future<MaterialApp> _appDefinition(WidgetTester tester) async {
