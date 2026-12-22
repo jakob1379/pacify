@@ -7,6 +7,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -60,6 +61,7 @@ class SpotifyAuthService implements SpotifyConnection {
     SpotifyAppConnector? connectToSpotifyApp,
     Future<void> Function()? disconnectFromSpotifyApp,
     Future<bool> Function()? checkInternetConnection,
+    Future<void> Function()? waitUntilForeground,
     String clientId = defaultClientId,
     this.authorizationTimeout = const Duration(minutes: 5),
     this.nativeConnectionTimeout = const Duration(seconds: 15),
@@ -78,6 +80,7 @@ class SpotifyAuthService implements SpotifyConnection {
             disconnectFromSpotifyApp ?? _disconnectNatively,
         _checkInternetConnection =
             checkInternetConnection ?? hasInternetConnection,
+        _waitUntilForeground = waitUntilForeground ?? _waitUntilResumed,
         _clientId = clientId;
 
   // OAuth client IDs identify public clients and are not secrets. Local debug
@@ -110,6 +113,7 @@ class SpotifyAuthService implements SpotifyConnection {
   final SpotifyAppConnector _connectToSpotifyApp;
   final Future<void> Function() _disconnectFromSpotifyApp;
   final Future<bool> Function() _checkInternetConnection;
+  final Future<void> Function() _waitUntilForeground;
   final String _clientId;
   final Duration authorizationTimeout;
   final Duration nativeConnectionTimeout;
@@ -322,24 +326,24 @@ class SpotifyAuthService implements SpotifyConnection {
         );
       }
 
-      try {
-        final tokenResponse = await _dio.post<Map<String, dynamic>>(
-          _tokenEndpoint,
-          data: {
-            'client_id': _clientId,
-            'grant_type': 'authorization_code',
-            'code': code,
-            'redirect_uri': redirectUri.toString(),
-            'code_verifier': verifier,
-          },
-          options: Options(contentType: Headers.formUrlEncodedContentType),
-        );
-        await _storeInitialTokens(tokenResponse.data, connectionVersion);
-      } catch (_) {
-        await _replyToBrowser(callback.response, success: false);
-        rethrow;
-      }
       await _replyToBrowser(callback.response, success: true);
+      // Android 15+ blocks network access while the browser covers the app.
+      await _waitUntilForeground().timeout(authorizationTimeout);
+      if (connectionVersion != _connectionVersion) {
+        throw const SpotifyAuthException('Spotify connection was cancelled.');
+      }
+      final tokenResponse = await _dio.post<Map<String, dynamic>>(
+        _tokenEndpoint,
+        data: {
+          'client_id': _clientId,
+          'grant_type': 'authorization_code',
+          'code': code,
+          'redirect_uri': redirectUri.toString(),
+          'code_verifier': verifier,
+        },
+        options: Options(contentType: Headers.formUrlEncodedContentType),
+      );
+      await _storeInitialTokens(tokenResponse.data, connectionVersion);
     } on TimeoutException {
       throw const SpotifyAuthException(
         'Spotify sign-in timed out. Please try again.',
@@ -610,8 +614,8 @@ class SpotifyAuthService implements SpotifyConnection {
       response.write(
         '<!doctype html><html><head><meta name="viewport" '
         'content="width=device-width"></head><body>'
-        '<h1>${success ? 'Spotify connected' : 'Connection failed'}</h1>'
-        '<p>${success ? 'Return to Pacify to continue.' : 'Return to Pacify and try again.'}</p>'
+        '<h1>${success ? 'Almost done' : 'Connection failed'}</h1>'
+        '<p>${success ? 'Return to Pacify to finish connecting Spotify.' : 'Return to Pacify and try again.'}</p>'
         '</body></html>',
       );
       await response.close();
@@ -643,6 +647,19 @@ class SpotifyAuthService implements SpotifyConnection {
 
 Future<bool> _launchExternally(Uri uri) {
   return launchUrl(uri, mode: LaunchMode.externalApplication);
+}
+
+Future<void> _waitUntilResumed() async {
+  if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+    return;
+  }
+  final resumed = Completer<void>();
+  final listener = AppLifecycleListener(onResume: resumed.complete);
+  try {
+    await resumed.future;
+  } finally {
+    listener.dispose();
+  }
 }
 
 Future<bool> hasInternetConnection() async {
