@@ -29,10 +29,11 @@ void main() {
     WidgetTester tester,
     CadenceState state, {
     VoidCallback? onToggleTracking,
+    Brightness brightness = Brightness.light,
   }) =>
       tester.pumpWidget(
         MaterialApp(
-          theme: pacifyTheme(Brightness.light),
+          theme: pacifyTheme(brightness),
           home: CadenceDashboard(
             state: state,
             onOpenSettings: () {},
@@ -229,6 +230,22 @@ void main() {
     expect(app.themeMode, ThemeMode.system);
     expect(app.theme?.brightness, Brightness.light);
     expect(app.darkTheme?.brightness, Brightness.dark);
+  });
+
+  testWidgets('tracker text is readable in light and dark', (tester) async {
+    for (final brightness in Brightness.values) {
+      for (final state in [
+        samplingState,
+        stoppedState,
+        const CadenceError('Unable to start cadence detection'),
+      ]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pumpDashboard(tester, state, brightness: brightness);
+        await tester.pump(const Duration(seconds: 1));
+
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+      }
+    }
   });
 
   testWidgets('every tracker state fits small, wide and large-text screens', (

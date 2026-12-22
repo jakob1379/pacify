@@ -367,6 +367,8 @@ class _FeetPainter extends CustomPainter {
   bool shouldRepaint(_FeetPainter old) =>
       old.colors.pressed != colors.pressed ||
       old.colors.print != colors.print ||
+      old.colors.lifted != colors.lifted ||
+      old.colors.rest != colors.rest ||
       old.sideways != sideways ||
       old.rightIsOutline != rightIsOutline;
 }

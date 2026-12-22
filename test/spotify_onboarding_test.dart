@@ -145,6 +145,14 @@ void main() {
 
     expect(find.text('Spotify said no.'), findsOneWidget);
     expect(find.textContaining('You’re offline'), findsOneWidget);
+
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Spotify said no.'), findsOneWidget);
   });
 
   testWidgets('Spotify can be skipped in landscape after a long error', (

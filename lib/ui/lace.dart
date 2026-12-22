@@ -126,22 +126,20 @@ class _LaceButtonState extends State<LaceButton> {
 
 /// The slanted lace bars of the app icon, filled from the bottom up.
 class LaceBars extends StatelessWidget {
-  const LaceBars({super.key, required this.filled, this.total = 4});
+  const LaceBars({super.key, required this.filled});
 
   final int filled;
-  final int total;
 
   @override
   Widget build(BuildContext context) {
     final palette = PacifyPalette.of(context);
     return SizedBox(
-      width: 11.0 * total,
+      width: 11.0 * _LaceBarsPainter.total,
       height: 22,
       child: CustomPaint(
         painter: _LaceBarsPainter(
           filled: filled,
-          total: total,
-          on: filled == 1 && total > 1 ? palette.alert : palette.go,
+          on: filled == 1 ? palette.alert : palette.go,
           off: palette.softInk,
         ),
       ),
@@ -152,13 +150,13 @@ class LaceBars extends StatelessWidget {
 class _LaceBarsPainter extends CustomPainter {
   const _LaceBarsPainter({
     required this.filled,
-    required this.total,
     required this.on,
     required this.off,
   });
 
+  static const total = 4;
+
   final int filled;
-  final int total;
   final Color on;
   final Color off;
 

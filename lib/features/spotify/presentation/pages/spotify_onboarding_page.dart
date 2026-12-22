@@ -67,10 +67,7 @@ class _SpotifyOnboardingPageState extends State<SpotifyOnboardingPage>
 
     final hasInternet = await checkInternetConnection();
     if (!mounted) return;
-    setState(() {
-      _hasInternet = hasInternet;
-      if (!hasInternet) _error = null;
-    });
+    setState(() => _hasInternet = hasInternet);
   }
 
   Future<void> _connect() async {
