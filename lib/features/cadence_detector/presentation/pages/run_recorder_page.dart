@@ -134,6 +134,9 @@ class _RunRecorderPageState extends State<RunRecorderPage> {
       FutureBuilder<List<File>>(
         future: widget.recorder.recordings(),
         builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const Text('Could not load saved recordings.');
+          }
           final files = snapshot.data ?? const [];
           if (files.isEmpty) return const SizedBox.shrink();
           return Column(

@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,9 +37,9 @@ void main() {
   });
 
   AccelerometerEvent sample(int index) => AccelerometerEvent(
-        index.toDouble(),
+        1,
         0.5,
-        9.81,
+        9.81 + 2 * sin(2 * pi * 160 / 60 * index * 0.02),
         start.add(Duration(milliseconds: 20 * index)),
       );
 
@@ -54,11 +56,20 @@ void main() {
 
     sensor.controller.add(sample(0));
     await recorder.startRecording('Front pocket');
-    const count = windowSize * 2;
-    for (var index = 0; index < count; index++) {
-      sensor.controller.add(sample(index));
-      gyroscope.add(GyroscopeEvent(1, 2, 3, sample(index).timestamp));
+    void feed(int from, int to) {
+      for (var index = from; index < to; index++) {
+        sensor.controller.add(sample(index));
+        gyroscope.add(GyroscopeEvent(1, 2, 3, sample(index).timestamp));
+      }
     }
+
+    const count = windowSize * 2;
+    final paused = bloc.stream.firstWhere(
+      (state) => state is CadenceLoaded && state.currentState == 'paused',
+    );
+    feed(0, windowSize);
+    await paused.timeout(const Duration(seconds: 5));
+    feed(windowSize, count);
     expect(recorder.elapsed.value?.inSeconds, 9);
 
     final stopped = bloc.stream.firstWhere(
@@ -76,7 +87,7 @@ void main() {
     expect(rows, hasLength(count));
     expect(
       rows[1],
-      'a,${sample(1).timestamp.microsecondsSinceEpoch},1.0000,0.5000,9.8100',
+      'a,${sample(1).timestamp.microsecondsSinceEpoch},1.0000,0.5000,10.4677',
     );
     expect(lines.where((line) => line.startsWith('g,')), hasLength(count));
   });
@@ -111,6 +122,101 @@ void main() {
     expect(recorder.writeFailed, isTrue);
   });
 
+  test('gives recordings started within the same second their own files',
+      () async {
+    for (var run = 0; run < 3; run++) {
+      await recorder.startRecording('Hand');
+      recorder.stopRecording();
+    }
+
+    final files = await recorder.recordings();
+    expect(files, hasLength(3));
+    for (final file in files) {
+      expect(
+        file.readAsLinesSync().where((line) => line.startsWith('# placement')),
+        hasLength(1),
+      );
+    }
+  });
+
+  test('keeps recording and notes it when the gyroscope fails', () async {
+    final subscription = recorder.accelerometerStream.listen((_) {});
+    addTearDown(subscription.cancel);
+    await recorder.startRecording('Hand');
+    gyroscope.addError(Exception('Sensor not found'));
+    sensor.controller.add(sample(0));
+    recorder.stopRecording();
+
+    final lines = (await recorder.recordings()).single.readAsLinesSync();
+    expect(lines, contains('# gyroscope failed'));
+    expect(lines.where((line) => line.startsWith('a,')), hasLength(1));
+  });
+
+  Future<void> settle(WidgetTester tester) async {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('says so and does not track when the first write fails',
+      (tester) async {
+    var trackingStarts = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RunRecorderPage(
+          recorder: recorder,
+          startTracking: () => trackingStarts++,
+        ),
+      ),
+    );
+    await settle(tester);
+
+    await tester.tap(find.text('Hand'));
+    await tester.pump();
+    await IOOverrides.runZoned(
+      () async {
+        await tester.tap(find.text('Start recording'));
+        await settle(tester);
+      },
+      createFile: (path) => _FullDiskFile(path),
+    );
+
+    expect(
+      find.text('Pacify could not create the recording. Try again.'),
+      findsOneWidget,
+    );
+    expect(recorder.isRecording, isFalse);
+    expect(trackingStarts, 0);
+  });
+
+  testWidgets('says so when the saved recordings cannot be listed',
+      (tester) async {
+    File('${directory.path}/recordings').createSync();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RunRecorderPage(recorder: recorder, startTracking: () {}),
+      ),
+    );
+    await settle(tester);
+
+    expect(find.text('Could not load saved recordings.'), findsOneWidget);
+  });
+
+  testWidgets('lists a recording saved by an earlier version', (tester) async {
+    File('${directory.path}/recordings/2026-12-20t08-05-09_waist-belt.csv')
+        .createSync(recursive: true);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RunRecorderPage(recorder: recorder, startTracking: () {}),
+      ),
+    );
+    await settle(tester);
+
+    expect(find.text('waist belt'), findsOneWidget);
+    expect(find.text('2026-12-20 08:05:09, 0.0 MB'), findsOneWidget);
+  });
+
   testWidgets('records a run and lists it', (tester) async {
     var trackingStarts = 0;
     await tester.pumpWidget(
@@ -121,29 +227,41 @@ void main() {
         ),
       ),
     );
-    Future<void> settle() async {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)),
-      );
-      await tester.pumpAndSettle();
-    }
-
     await tester.tap(find.text('Start recording'));
-    await settle();
+    await settle(tester);
     expect(recorder.isRecording, isFalse);
 
     await tester.tap(find.text('Front pocket'));
     await tester.pump();
     await tester.tap(find.text('Start recording'));
-    await settle();
+    await settle(tester);
     expect(find.text('0:00'), findsOneWidget);
     expect(trackingStarts, 1);
 
     await tester.tap(find.text('Stop recording'));
-    await settle();
+    await settle(tester);
     expect(find.text('Saved recordings'), findsOneWidget);
     expect(find.text('front pocket'), findsOneWidget);
   });
+}
+
+class _FullDiskFile extends Fake implements File {
+  _FullDiskFile(this.path);
+
+  @override
+  final String path;
+
+  @override
+  bool existsSync() => false;
+
+  @override
+  void writeAsStringSync(
+    String contents, {
+    FileMode mode = FileMode.write,
+    Encoding encoding = utf8,
+    bool flush = false,
+  }) =>
+      throw FileSystemException('No space left on device', path);
 }
 
 class _FakeSensorService implements SensorService {

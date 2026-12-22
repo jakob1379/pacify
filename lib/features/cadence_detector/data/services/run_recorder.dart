@@ -58,22 +58,24 @@ class RunRecorder implements SensorService {
     if (isRecording) return;
 
     final startedAt = DateTime.now();
-    final name = '${startedAt.toIso8601String().split('.').first}_$placement'
-        .toLowerCase()
-        .replaceAll(RegExp('[^a-z0-9_]+'), '-');
+    var nameTime = startedAt;
+    File file;
+    // Names have whole seconds, so take the next free one to avoid a clash.
+    while ((file = _fileFor(directory, nameTime, placement)).existsSync()) {
+      nameTime = nameTime.add(const Duration(seconds: 1));
+    }
+    file.writeAsStringSync(
+      '# placement=$placement\n'
+      '# started=${startedAt.toUtc().toIso8601String()}\n'
+      'sensor,microseconds,x,y,z\n',
+    );
+    _file = file;
     _firstSample = null;
     _rowCount = 0;
     writeFailed = false;
-    _file = File('${directory.path}/$name.csv');
-    _rows
-      ..writeln('# placement=$placement')
-      ..writeln('# started=${startedAt.toUtc().toIso8601String()}')
-      ..writeln('sensor,microseconds,x,y,z');
-    _write();
-    if (!isRecording) return;
     _gyroscopeSubscription = _gyroscope().listen(
       (event) => _record('g', event.timestamp, event.x, event.y, event.z),
-      onError: (_) {},
+      onError: (_) => _rows.writeln('# gyroscope failed'),
     );
     elapsed.value = Duration.zero;
   }
@@ -98,6 +100,13 @@ class RunRecorder implements SensorService {
   Future<Directory> _recordingsDirectory() async {
     final root = await _directory();
     return Directory('${root.path}/recordings')..createSync(recursive: true);
+  }
+
+  File _fileFor(Directory directory, DateTime time, String placement) {
+    final name = '${time.toIso8601String().split('.').first}_$placement'
+        .toLowerCase()
+        .replaceAll(RegExp('[^a-z0-9_]+'), '-');
+    return File('${directory.path}/$name.csv');
   }
 
   void _record(
