@@ -1,3 +1,5 @@
+import 'dart:math';
+
 class AmdfResult {
   const AmdfResult({
     required this.bpm,
@@ -20,21 +22,46 @@ class AmdfResult {
 class AmdfProcessor {
   AmdfProcessor(this.sampleRate) : assert(sampleRate > 0);
 
-  static const double minBpm = 120;
+  static const double minBpm = 90;
   static const double maxBpm = 240;
   static const double minimumConfidence = 0.1;
+  static const double _smoothingSeconds = 0.14;
+  static const double _slowestRunBpm = 120;
+  static const double _runningImpact = 7;
 
   final double sampleRate;
 
+  /// Finds the pace, or a result with zero confidence when there is none.
+  ///
+  /// Uneven running repeats every two steps and can look like walking at half
+  /// the pace. Walking rarely hits this hard, so such a reading is dropped.
   AmdfResult analyze(List<double> samples) {
-    final values = computeAmdfValues(samples);
+    final result = _findPace(samples);
+    if (result.bpm == 0 ||
+        result.bpm >= _slowestRunBpm ||
+        _standardDeviation(samples) < _runningImpact) {
+      return result;
+    }
+    return AmdfResult(
+      bpm: 0,
+      confidence: 0,
+      bestLag: 0,
+      values: result.values,
+    );
+  }
+
+  AmdfResult _findPace(List<double> samples) {
+    final smoothed = _smooth(samples);
+    final values = computeAmdfValues(smoothed);
+    final strides = AmdfProcessor(sampleRate * 2).computeAmdfValues(smoothed);
     final bestLag = findBestLag(values);
-    if (bestLag == 0) {
+    if (bestLag == 0) return _analyzeStride(values, strides);
+
+    final rawBpm = sampleRate * 60 / _refineLag(values, strides, bestLag);
+    if (rawBpm < minBpm - 1) {
       return AmdfResult(bpm: 0, confidence: 0, bestLag: 0, values: values);
     }
-
-    final preciseLag = _interpolateLag(values, bestLag);
-    final bpm = (sampleRate * 60 / preciseLag).clamp(minBpm, maxBpm);
+    final bpm = rawBpm.clamp(minBpm, maxBpm);
     return AmdfResult(
       bpm: bpm,
       confidence: calculateConfidence(values, bestLag),
@@ -43,9 +70,45 @@ class AmdfProcessor {
     );
   }
 
+  /// Falls back to the two-step valley when uneven steps hide the one-step one.
+  ///
+  /// A phone on one side of the body moves differently on left and right steps,
+  /// so only every second step repeats. The curve must still dip at one step, or
+  /// slow walking would be reported at twice its pace. A one-step valley deep
+  /// enough to trust was already rejected by [findBestLag].
+  AmdfResult _analyzeStride(
+    Map<int, double> values,
+    Map<int, double> strides,
+  ) {
+    final dip = 0.95 * values.values.fold(0.0, (a, b) => a + b) / values.length;
+    for (final lag in strides.keys) {
+      final left = strides[lag - 1];
+      final center = strides[lag]!;
+      final right = strides[lag + 1];
+      if (left == null || right == null || center > left || center > right) {
+        continue;
+      }
+      final stepLag = lag ~/ 2;
+      final confidence = calculateConfidence(strides, lag);
+      final rawBpm = sampleRate * 120 / _interpolateLag(strides, lag);
+      if (confidence >= minimumConfidence &&
+          rawBpm >= minBpm - 1 &&
+          values[stepLag]! < dip &&
+          calculateConfidence(values, stepLag) < minimumConfidence) {
+        return AmdfResult(
+          bpm: rawBpm.clamp(minBpm, maxBpm),
+          confidence: confidence,
+          bestLag: stepLag,
+          values: values,
+        );
+      }
+    }
+    return AmdfResult(bpm: 0, confidence: 0, bestLag: 0, values: values);
+  }
+
   /// Computes mean absolute differences for the cadence lag range.
   ///
-  /// One supporting lag is included on either side so estimates at 120 and
+  /// One supporting lag is included on either side so estimates at 90 and
   /// 240 BPM can still use three-point interpolation.
   Map<int, double> computeAmdfValues(List<double> samples) {
     if (samples.length < 3) return const {};
@@ -68,12 +131,13 @@ class AmdfProcessor {
     return values;
   }
 
-  /// Returns the first AMDF valley whose nominal BPM overlaps the search range.
+  /// Returns the first AMDF valley deep enough to trust, or 0 if there is none.
   ///
-  /// Periodic signals also create valleys at integer multiples of their true
-  /// period. Choosing the first local valley avoids reporting a 240 BPM signal
-  /// as its 120 BPM subharmonic. The global minimum remains a fallback for
-  /// irregular curves without a strict local minimum.
+  /// Short impacts leave a rippled plateau before the true period, so a local
+  /// minimum alone is not a period. Periodic signals also create valleys at
+  /// integer multiples of their true period. A curve that is already below its
+  /// mean at half the lag usually means the valley is such a multiple (240 BPM
+  /// seen as 120), and is rejected.
   int findBestLag(Map<int, double> values) {
     final minLag = (sampleRate * 60 / maxBpm).floor();
     final maxLag = (sampleRate * 60 / minBpm).ceil();
@@ -82,19 +146,22 @@ class AmdfProcessor {
         .toList()
       ..sort();
 
+    if (candidateLags.isEmpty) return 0;
+
+    final mean = values.values.reduce((a, b) => a + b) / values.length;
     for (final lag in candidateLags) {
       final left = values[lag - 1];
       final center = values[lag]!;
       final right = values[lag + 1];
-      if (left != null && right != null && center <= left && center <= right) {
-        return lag;
+      if (left != null &&
+          right != null &&
+          center <= left &&
+          center <= right &&
+          calculateConfidence(values, lag) >= minimumConfidence) {
+        return (values[lag ~/ 2] ?? mean) < mean ? 0 : lag;
       }
     }
-
-    if (candidateLags.isEmpty) return 0;
-    return candidateLags.reduce(
-      (best, lag) => values[lag]! < values[best]! ? lag : best,
-    );
+    return 0;
   }
 
   /// Scores valley prominence from 0 (flat/noisy) to 1 (strongly periodic).
@@ -148,6 +215,50 @@ class AmdfProcessor {
               )
               .toList(),
     );
+  }
+
+  double _standardDeviation(List<double> samples) {
+    final mean = samples.reduce((a, b) => a + b) / samples.length;
+    final squares = samples.fold(0.0, (sum, x) => sum + pow(x - mean, 2));
+    return sqrt(squares / samples.length);
+  }
+
+  /// Moving average that removes impact ripple but keeps the step rhythm.
+  List<double> _smooth(List<double> samples) {
+    final width = (_smoothingSeconds * sampleRate).round();
+    if (width < 2 || samples.length < width) return samples;
+
+    var sum = 0.0;
+    final smoothed = <double>[];
+    for (var index = 0; index < samples.length; index++) {
+      sum += samples[index];
+      if (index >= width) sum -= samples[index - width];
+      if (index >= width - 1) smoothed.add(sum / width);
+    }
+    return smoothed;
+  }
+
+  /// Measures the step over two steps when that valley is visible.
+  ///
+  /// Left and right steps differ, which shifts the one-step valley. The two-step
+  /// valley is not shifted, and halving it halves the rounding error.
+  double _refineLag(
+    Map<int, double> values,
+    Map<int, double> strides,
+    int bestLag,
+  ) {
+    int? strideLag;
+    for (var lag = 2 * bestLag - 2; lag <= 2 * bestLag + 2; lag++) {
+      final left = strides[lag - 1];
+      final center = strides[lag];
+      final right = strides[lag + 1];
+      if (left == null || center == null || right == null) continue;
+      if (center > left || center > right) continue;
+      if (strideLag == null || center < strides[strideLag]!) strideLag = lag;
+    }
+    return strideLag == null
+        ? _interpolateLag(values, bestLag)
+        : _interpolateLag(strides, strideLag) / 2;
   }
 
   double _interpolateLag(Map<int, double> values, int bestLag) {

@@ -51,8 +51,7 @@ void main() {
       final state = await loaded;
 
       expect(state.rawBpm, closeTo(180, 2));
-      expect(state.bpm, greaterThan(150));
-      expect(state.bpm, lessThan(state.rawBpm));
+      expect(state.bpm, state.rawBpm);
       expect(
         state.confidence,
         greaterThan(CadenceLoaded.minimumCadenceConfidence),
@@ -114,6 +113,119 @@ void main() {
       expect(sensor.stopListeningCalls, 2);
     },
   );
+
+  test('measures again at once when a window has no pace', () async {
+    final sensor = _FakeSensorService();
+    final bloc = CadenceBloc(sensorService: sensor);
+    addTearDown(() async {
+      await bloc.close();
+      await sensor.close();
+    });
+
+    await _start(bloc);
+    final paces = bloc.stream
+        .where((state) => state is CadenceLoaded)
+        .cast<CadenceLoaded>()
+        .map((state) => state.bpm)
+        .take(2)
+        .toList();
+    _emitSamples(
+      sensor,
+      (index) => index < windowSize
+          ? 9.81
+          : 9.81 + 2 * sin(2 * pi * 100 / 60 * index * 0.02),
+      count: 2 * windowSize,
+    );
+
+    expect(await paces, [0, closeTo(100, 2)]);
+  });
+
+  test('a leftover sample from before the start does not skew the pace',
+      () async {
+    final sensor = _FakeSensorService();
+    final bloc = CadenceBloc(sensorService: sensor);
+    addTearDown(() async {
+      await bloc.close();
+      await sensor.close();
+    });
+
+    await _start(bloc);
+    final loaded = _nextLoaded(bloc);
+    final start = DateTime(2026);
+    sensor.add(
+      AccelerometerEvent(
+          9.81, 0, 0, start.subtract(const Duration(seconds: 1))),
+    );
+    for (var index = 0; index < windowSize; index++) {
+      sensor.add(
+        AccelerometerEvent(
+          9.81 + 2 * sin(2 * pi * 160 / 60 * index * 0.02),
+          0,
+          0,
+          start.add(Duration(milliseconds: 20 * index)),
+        ),
+      );
+    }
+
+    expect((await loaded).rawBpm, closeTo(160, 2));
+  });
+
+  test('keeps the pace when the phone changes its sensor rate', () async {
+    final sensor = _FakeSensorService();
+    final bloc = CadenceBloc(sensorService: sensor);
+    addTearDown(() async {
+      await bloc.close();
+      await sensor.close();
+    });
+
+    await _start(bloc);
+    final loaded = _nextLoaded(bloc);
+    final start = DateTime.utc(2026);
+    var milliseconds = 0;
+    while (milliseconds <= 5200) {
+      sensor.add(
+        AccelerometerEvent(
+          9.81 + 2 * sin(2 * pi * 110 / 60 * milliseconds / 1000),
+          0,
+          0,
+          start.add(Duration(milliseconds: milliseconds)),
+        ),
+      );
+      milliseconds += milliseconds < 2000 ? 20 : 10;
+    }
+
+    expect((await loaded).rawBpm, closeTo(110, 2));
+  });
+
+  test('smooths a later pace change', () async {
+    final sensor = _FakeSensorService();
+    final bloc = CadenceBloc(sensorService: sensor);
+    addTearDown(() async {
+      await bloc.close();
+      await sensor.close();
+    });
+
+    await _start(bloc);
+    final paces = bloc.stream
+        .where((state) => state is CadenceLoaded)
+        .cast<CadenceLoaded>()
+        .where((state) => state.currentState == 'paused')
+        .map((state) => state.bpm)
+        .distinct()
+        .take(2)
+        .toList();
+    _emitSamples(
+      sensor,
+      (index) =>
+          9.81 +
+          2 * sin(2 * pi * (index < 500 ? 110 : 170) / 60 * index * 0.02),
+      count: 1500,
+    );
+
+    final [first, second] = await paces;
+    expect(first, closeTo(110, 2));
+    expect(second, inExclusiveRange(140, 168));
+  });
 
   test('serializes stop while sensor start is pending', () async {
     final startCompleter = Completer<void>();
@@ -256,9 +368,10 @@ DateTime _emitSamples(
   _FakeSensorService sensor,
   double Function(int index) xAt, {
   Duration interval = const Duration(milliseconds: 20),
+  int count = windowSize,
 }) {
   final start = DateTime.utc(2026);
-  for (var index = 0; index < windowSize; index++) {
+  for (var index = 0; index < count; index++) {
     sensor.add(
       AccelerometerEvent(
         xAt(index),
@@ -269,7 +382,7 @@ DateTime _emitSamples(
     );
   }
   return start.add(
-    Duration(microseconds: interval.inMicroseconds * (windowSize - 1)),
+    Duration(microseconds: interval.inMicroseconds * (count - 1)),
   );
 }
 
