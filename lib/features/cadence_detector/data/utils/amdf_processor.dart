@@ -34,7 +34,7 @@ class AmdfProcessor {
   /// Finds the pace, or a result with zero confidence when there is none.
   ///
   /// Uneven running repeats every two steps and can look like walking at half
-  /// the pace. Walking never hits this hard, so such a reading is dropped.
+  /// the pace. Walking rarely hits this hard, so such a reading is dropped.
   AmdfResult analyze(List<double> samples) {
     final result = _findPace(samples);
     if (result.bpm == 0 ||
@@ -168,8 +168,7 @@ class AmdfProcessor {
   ///
   /// A useful cadence valley is substantially lower than the rest of the AMDF
   /// curve. Ratios at or above 0.5 are treated as noise; deeper valleys are
-  /// scaled linearly into the 0-1 range. AMDF valleys are V-shaped, so the depth
-  /// is taken at the tip of the V, which can lie between two lags.
+  /// scaled linearly into the 0-1 range.
   double calculateConfidence(Map<int, double> values, int bestLag) {
     if (values.length < 4 || !values.containsKey(bestLag)) return 0;
 
@@ -185,11 +184,7 @@ class AmdfProcessor {
     final surroundingMean = surroundingTotal / surroundingCount;
     if (surroundingMean <= 1e-12) return 0;
 
-    final center = values[bestLag]!;
-    final left = values[bestLag - 1] ?? center;
-    final right = values[bestLag + 1] ?? center;
-    final valleyFloor = center - (left - right).abs() / 2;
-    final valleyRatio = valleyFloor / surroundingMean;
+    final valleyRatio = values[bestLag]! / surroundingMean;
     return (1 - 2 * valleyRatio).clamp(0, 1);
   }
 

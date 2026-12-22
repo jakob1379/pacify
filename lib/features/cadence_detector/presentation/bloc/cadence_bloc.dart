@@ -15,7 +15,8 @@ part 'cadence_state.dart';
 
 const int windowSize = 256;
 const double pauseDurationSeconds = 15;
-const Duration _maxSampleGap = Duration(milliseconds: 200);
+const Duration _minSampleGap = Duration(milliseconds: 13);
+const Duration _maxSampleGap = Duration(milliseconds: 100);
 
 class CadenceBloc extends Bloc<CadenceEvent, CadenceState> {
   CadenceBloc({
@@ -188,10 +189,15 @@ class CadenceBloc extends Bloc<CadenceEvent, CadenceState> {
 
     // Android can first deliver a sample left over from an earlier session.
     final previous = _lastSampleTimestamp;
-    if (previous != null &&
-        data.timestamp.difference(previous) > _maxSampleGap) {
-      _accelerometerData.clear();
-      _firstSampleTimestamp = null;
+    if (previous != null) {
+      final gap = data.timestamp.difference(previous);
+      if (gap.isNegative || gap > _maxSampleGap) {
+        _accelerometerData.clear();
+        _firstSampleTimestamp = null;
+      } else if (gap < _minSampleGap) {
+        // Another app can make the phone deliver more than the requested 50 Hz.
+        return;
+      }
     }
     _lastSampleTimestamp = data.timestamp;
 

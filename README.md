@@ -31,7 +31,7 @@ Build, emulator and per-platform setup are in [DEVELOPMENT.md](DEVELOPMENT.md).
 The animation above shows the idea on a simulated running signal. Each
 measurement goes through these steps:
 
-1. **Sample.** Pacify reads the accelerometer at 50 Hz and keeps the magnitude
+1. **Sample.** Pacify reads the accelerometer at about 50 Hz and keeps the magnitude
    of each reading.
 2. **Compare.** After 256 samples (about 5 seconds) it smooths the window
    lightly and compares it with shifted copies of itself, one per shift that
@@ -47,7 +47,7 @@ measurement goes through these steps:
 5. **Pause.** The app waits 15 seconds, keeps the last pace on screen, then
    starts a fresh window. A window without a pace is retried at once.
 
-Walking slower than 90 SPM shows no pace. A phone in a swinging hand is the
+Walking slower than about 90 SPM normally shows no pace. A phone in a swinging hand is the
 hardest case and leaves more gaps than a pocket.
 
 ## Spotify setup

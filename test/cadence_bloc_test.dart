@@ -170,6 +170,63 @@ void main() {
     expect((await loaded).rawBpm, closeTo(160, 2));
   });
 
+  test('keeps the pace when the phone changes its sensor rate', () async {
+    final sensor = _FakeSensorService();
+    final bloc = CadenceBloc(sensorService: sensor);
+    addTearDown(() async {
+      await bloc.close();
+      await sensor.close();
+    });
+
+    await _start(bloc);
+    final loaded = _nextLoaded(bloc);
+    final start = DateTime.utc(2026);
+    var milliseconds = 0;
+    while (milliseconds <= 5200) {
+      sensor.add(
+        AccelerometerEvent(
+          9.81 + 2 * sin(2 * pi * 110 / 60 * milliseconds / 1000),
+          0,
+          0,
+          start.add(Duration(milliseconds: milliseconds)),
+        ),
+      );
+      milliseconds += milliseconds < 2000 ? 20 : 10;
+    }
+
+    expect((await loaded).rawBpm, closeTo(110, 2));
+  });
+
+  test('smooths a later pace change', () async {
+    final sensor = _FakeSensorService();
+    final bloc = CadenceBloc(sensorService: sensor);
+    addTearDown(() async {
+      await bloc.close();
+      await sensor.close();
+    });
+
+    await _start(bloc);
+    final paces = bloc.stream
+        .where((state) => state is CadenceLoaded)
+        .cast<CadenceLoaded>()
+        .where((state) => state.currentState == 'paused')
+        .map((state) => state.bpm)
+        .distinct()
+        .take(2)
+        .toList();
+    _emitSamples(
+      sensor,
+      (index) =>
+          9.81 +
+          2 * sin(2 * pi * (index < 500 ? 110 : 170) / 60 * index * 0.02),
+      count: 1500,
+    );
+
+    final [first, second] = await paces;
+    expect(first, closeTo(110, 2));
+    expect(second, inExclusiveRange(140, 168));
+  });
+
   test('serializes stop while sensor start is pending', () async {
     final startCompleter = Completer<void>();
     final sensor = _FakeSensorService(startCompleter: startCompleter);
