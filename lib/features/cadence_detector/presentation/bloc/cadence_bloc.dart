@@ -15,6 +15,7 @@ part 'cadence_state.dart';
 
 const int windowSize = 256;
 const double pauseDurationSeconds = 15;
+const Duration _maxSampleGap = Duration(milliseconds: 200);
 
 class CadenceBloc extends Bloc<CadenceEvent, CadenceState> {
   CadenceBloc({
@@ -42,6 +43,7 @@ class CadenceBloc extends Bloc<CadenceEvent, CadenceState> {
 
   StreamSubscription<AccelerometerEvent>? _accelerometerSubscription;
   DateTime? _firstSampleTimestamp;
+  DateTime? _lastSampleTimestamp;
   String _samplingPhase = 'sampling';
   DateTime _lastPhaseChange = DateTime.now();
   double _lastBpm = 0;
@@ -184,6 +186,15 @@ class CadenceBloc extends Bloc<CadenceEvent, CadenceState> {
       return;
     }
 
+    // Android can first deliver a sample left over from an earlier session.
+    final previous = _lastSampleTimestamp;
+    if (previous != null &&
+        data.timestamp.difference(previous) > _maxSampleGap) {
+      _accelerometerData.clear();
+      _firstSampleTimestamp = null;
+    }
+    _lastSampleTimestamp = data.timestamp;
+
     _firstSampleTimestamp ??= data.timestamp;
     _accelerometerData.add(
       sqrt(data.x * data.x + data.y * data.y + data.z * data.z),
@@ -200,6 +211,9 @@ class CadenceBloc extends Bloc<CadenceEvent, CadenceState> {
         result.confidence >= CadenceLoaded.minimumCadenceConfidence;
 
     if (_hasReliableCadence) {
+      if (_lastBpm == 0) {
+        _kalmanFilter.reset(initialEstimate: result.bpm);
+      }
       _lastRawBpm = result.bpm;
       _lastBpm = _kalmanFilter.update(
         result.bpm,
@@ -209,9 +223,13 @@ class CadenceBloc extends Bloc<CadenceEvent, CadenceState> {
       // A flat or noisy AMDF has no trustworthy period. Do not let its
       // arbitrary minimum update the Kalman state.
       _lastRawBpm = 0;
+      emit(_loadedState());
+      _accelerometerData.clear();
+      _firstSampleTimestamp = null;
+      return;
     }
 
-    // A completed window ends the sampling burst. Keep its result visible
+    // A window with a pace ends the sampling burst. Keep its result visible
     // during the pause, then collect a fresh window on resume.
     _samplingPhase = 'paused';
     _lastPhaseChange = data.timestamp;
