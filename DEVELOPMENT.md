@@ -109,7 +109,8 @@ need one: the `just` recipes use `dev`, and `flutter` commands need `--flavor`.
 
 **Never use `flutter run` or `flutter install` with `prod` or without a flavor on
 a phone with recordings you want to keep.** They can uninstall the app, which
-deletes its data. `just install --release prod` is safe: it fails instead.
+deletes its data. `just install --release prod` never uninstalls: it updates the
+app, or fails if the signing key differs.
 
 | Flavor | Package                  | Launcher name | Release signing |
 | ------ | ------------------------ | ------------- | --------------- |
@@ -412,8 +413,8 @@ Undo a bad release with a PR titled `fix: ...`. `Revert "..."` releases nothing.
    Save the key outside the repo, set the secret, then delete the file:
 
    ```bash
-   gh secret set PLAY_SERVICE_ACCOUNT_JSON --env google-play < ~/pacify-play.json
-   rm ~/pacify-play.json
+   gh secret set PLAY_SERVICE_ACCOUNT_JSON --env google-play < ~/pacify-play.json \
+     && rm ~/pacify-play.json
    ```
 
    Google rejects finished releases while the app still has the Draft status. Until
