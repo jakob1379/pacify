@@ -45,24 +45,27 @@ clean-gradle:
 stop-gradle:
     cd android && ./gradlew --stop
 
-# Run on the automatically selected device.
+# Always dev: when an install fails, flutter run uninstalls the app and deletes its data.
+
+# Run the dev flavor on the automatically selected device (for iOS use run-ios).
 run: setup
-    flutter run
+    flutter run --flavor dev
 
 # Run on iOS.
+[macos]
 run-ios device_id: setup
     flutter run -d "{{ device_id }}"
 
-# Run on Android.
+# Run the dev flavor on Android.
 run-android: setup
     #!/usr/bin/env bash
     set -euo pipefail
     device="$(adb devices | awk 'NR > 1 && $2 == "device" {print $1; exit}')"
     if [[ -z "$device" ]]; then echo "No attached Android device." >&2; exit 1; fi
-    flutter run -d "$device"
+    flutter run -d "$device" --flavor dev
 
-# Build and update an attached Android device (debug by default).
-install mode="--debug": get
+# Build and update an attached Android device (debug dev by default).
+install mode="--debug" flavor="dev": get
     #!/usr/bin/env bash
     set -euo pipefail
     device="$(adb devices | awk 'NR > 1 && $2 == "device" {print $1; exit}')"
@@ -70,14 +73,14 @@ install mode="--debug": get
     case "{{ mode }}" in
       --debug) variant=debug ;;
       --release) variant=release ;;
-      *) echo "usage: just install [--debug|--release]" >&2; exit 2 ;;
+      *) echo "usage: just install [--debug|--release] [dev|prod]" >&2; exit 2 ;;
     esac
-    flutter build apk "--$variant"
-    adb -s "$device" install -r "build/app/outputs/flutter-apk/app-$variant.apk"
+    flutter build apk "--$variant" --flavor "{{ flavor }}"
+    adb -s "$device" install -r "build/app/outputs/flutter-apk/app-{{ flavor }}-$variant.apk"
 
-# Build a release Android APK.
-build-android: setup
-    flutter build apk --release
+# Build a release Android APK (flavor: dev or prod).
+build-android flavor="dev": setup
+    flutter build apk --release --flavor "{{ flavor }}"
 
 # Build a release iOS app.
 build-ios: setup

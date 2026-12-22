@@ -8,5 +8,12 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "commitizen>=4",
     "zensical>=0.0.15",
 ]
+
+[tool.commitizen]
+name = "cz_conventional_commits"
+version_provider = "scm"
+tag_format = "v$version"
+major_version_zero = true
