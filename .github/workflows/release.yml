@@ -78,7 +78,7 @@ jobs:
 
       - name: Check that the tag is on main
         run: |
-          if ! git merge-base --is-ancestor HEAD origin/main; then
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
             echo "::error::$TAG is not on main, so it will not be signed."
             exit 1
           fi

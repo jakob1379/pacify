@@ -64,6 +64,8 @@
 
         preCommit = git-hooks.lib.${system}.run {
           src = ./.;
+          # Branches from before these hooks track a .pre-commit-config.yaml that the shared hooks must not run.
+          configPath = ".git-hooks.yaml";
           hooks = {
             actionlint.enable = true;
             commitizen.enable = true;
@@ -123,7 +125,11 @@
             git config --local --unset-all core.hooksPath || true
             ${preCommit.shellHook}
             git config --local --unset-all core.hooksPath || true
-            prek install --quiet --overwrite --allow-missing-config -c .pre-commit-config.yaml -t pre-commit -t commit-msg
+            if gitDir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
+              prek install --quiet --overwrite --allow-missing-config -c .git-hooks.yaml -t pre-commit -t commit-msg
+              # The hooks call prek by store path, so garbage collection must not remove it.
+              nix-store --add-root "$gitDir/prek" --realise ${pkgs.prek} >/dev/null
+            fi
             export PATH="${androidSdkRoot}/platform-tools:${androidSdkRoot}/emulator:${androidSdkRoot}/cmdline-tools/latest/bin:$PATH"
             export ANDROID_USER_HOME="$HOME/.android-studio-nix"
             export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
