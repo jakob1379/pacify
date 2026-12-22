@@ -109,6 +109,12 @@ class _RunRecorderPageState extends State<RunRecorderPage> {
           style: textTheme.bodyLarge?.copyWith(color: colors.error),
         ),
         const SizedBox(height: 24),
+      ] else if (widget.recorder.trackingStopped) ...[
+        Text(
+          'Recording stopped because tracking stopped.',
+          style: textTheme.bodyLarge?.copyWith(color: colors.error),
+        ),
+        const SizedBox(height: 24),
       ],
       Text('Where will the phone be?', style: textTheme.titleMedium),
       const SizedBox(height: 12),

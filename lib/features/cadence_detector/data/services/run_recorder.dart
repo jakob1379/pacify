@@ -34,6 +34,7 @@ class RunRecorder implements SensorService {
   /// Recorded time, or null when not recording.
   final ValueNotifier<Duration?> elapsed = ValueNotifier(null);
   bool writeFailed = false;
+  bool trackingStopped = false;
 
   bool get isRecording => _file != null;
 
@@ -49,6 +50,7 @@ class RunRecorder implements SensorService {
 
   @override
   void stopListening() {
+    if (isRecording) trackingStopped = true;
     stopRecording();
     _sensors.stopListening();
   }
@@ -73,6 +75,7 @@ class RunRecorder implements SensorService {
     _firstSample = null;
     _rowCount = 0;
     writeFailed = false;
+    trackingStopped = false;
     _gyroscopeSubscription = _gyroscope().listen(
       (event) => _record('g', event.timestamp, event.x, event.y, event.z),
       onError: (_) => _rows.writeln('# gyroscope failed'),

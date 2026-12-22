@@ -190,6 +190,33 @@ void main() {
     expect(trackingStarts, 0);
   });
 
+  testWidgets('says why the recording ended when tracking cannot start',
+      (tester) async {
+    final bloc = CadenceBloc(
+      sensorService: recorder,
+      trackingService: _FailingTrackingService(),
+    );
+    addTearDown(bloc.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RunRecorderPage(
+          recorder: recorder,
+          startTracking: () => bloc.add(StartCadenceDetection()),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Hand'));
+    await tester.pump();
+    await tester.tap(find.text('Start recording'));
+    await settle(tester);
+
+    expect(recorder.isRecording, isFalse);
+    expect(
+      find.text('Recording stopped because tracking stopped.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('says so when the saved recordings cannot be listed',
       (tester) async {
     File('${directory.path}/recordings').createSync();
@@ -295,4 +322,9 @@ class _FakeTrackingService extends TrackingServiceController {
 
   @override
   Future<bool> stopTracking() async => true;
+}
+
+class _FailingTrackingService extends _FakeTrackingService {
+  @override
+  Future<void> startTracking() async => throw Exception('not allowed');
 }
