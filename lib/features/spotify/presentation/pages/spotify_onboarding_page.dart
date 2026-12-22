@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:pacify/features/spotify/data/services/spotify_auth_service.dart';
+import 'package:pacify/ui/feet.dart';
+import 'package:pacify/ui/lace.dart';
+import 'package:pacify/ui/pacify_theme.dart';
 
 const spotifyConnectionTimeout = Duration(minutes: 6);
 const spotifyCancellationTimeout = Duration(seconds: 10);
@@ -64,10 +67,7 @@ class _SpotifyOnboardingPageState extends State<SpotifyOnboardingPage>
 
     final hasInternet = await checkInternetConnection();
     if (!mounted) return;
-    setState(() {
-      _hasInternet = hasInternet;
-      if (!hasInternet) _error = null;
-    });
+    setState(() => _hasInternet = hasInternet);
   }
 
   Future<void> _connect() async {
@@ -145,291 +145,264 @@ class _SpotifyOnboardingPageState extends State<SpotifyOnboardingPage>
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final isOffline = _hasInternet == false;
-    final canConnect = _hasInternet == true && !_isConnecting;
-
+    final actions = _Actions(
+      isConnecting: _isConnecting,
+      isOffline: _hasInternet == false,
+      error: _error,
+      onConnect: _hasInternet == true && !_isConnecting ? _connect : null,
+      onSkip: widget.onSkip,
+    );
     return Scaffold(
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final horizontalPadding = constraints.maxWidth < 360 ? 16.0 : 24.0;
-            final verticalPadding = constraints.maxHeight < 500 ? 16.0 : 28.0;
-
-            return SingleChildScrollView(
-              padding: EdgeInsets.symmetric(
-                horizontal: horizontalPadding,
-                vertical: verticalPadding,
-              ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 520),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'Pacify',
-                        style: textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.4,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth > constraints.maxHeight;
+          final pinsActions = MediaQuery.textScalerOf(context).scale(10) < 14;
+          final field = _Field(isConnecting: _isConnecting);
+          if (isWide && pinsActions) {
+            return Row(
+              children: [
+                const Expanded(
+                  child: SafeArea(
+                    right: false,
+                    child: SingleChildScrollView(child: _Story()),
+                  ),
+                ),
+                Expanded(
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Column(
+                          children: [
+                            Expanded(child: field),
+                            SafeArea(top: false, left: false, child: actions),
+                          ],
                         ),
-                      ),
-                      const SizedBox(height: 32),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Container(
-                          width: 72,
-                          height: 72,
-                          decoration: BoxDecoration(
-                            color: colors.primaryContainer,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Icon(
-                            Icons.graphic_eq,
-                            size: 38,
-                            color: colors.onPrimaryContainer,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      Text(
-                        'Music that keeps up.',
-                        style: textTheme.displaySmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          height: 1.05,
-                          letterSpacing: -1,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Pacify measures your running pace and will use it to '
-                        'play Spotify music at the right tempo.',
-                        style: textTheme.bodyLarge?.copyWith(
-                          color: colors.onSurfaceVariant,
-                          height: 1.45,
-                        ),
-                      ),
-                      const SizedBox(height: 28),
-                      const _Benefit(
-                        icon: Icons.directions_run,
-                        title: 'Measure your pace',
-                        description:
-                            'Your phone senses your steps while you run.',
-                      ),
-                      const SizedBox(height: 20),
-                      const _Benefit(
-                        icon: Icons.music_note,
-                        title: 'Match the music',
-                        description:
-                            'Pacify will choose Spotify music that fits your cadence.',
-                      ),
-                      const SizedBox(height: 20),
-                      const _Benefit(
-                        icon: Icons.phone_android,
-                        title: 'Keep moving',
-                        description:
-                            'The app works in the background, so you can focus on the run.',
-                      ),
-                      if (_error != null) ...[
-                        const SizedBox(height: 28),
-                        Semantics(
-                          liveRegion: true,
-                          label: 'Spotify connection error: $_error',
-                          excludeSemantics: true,
-                          child: Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: colors.errorContainer,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Icon(
-                                  Icons.error_outline,
-                                  color: colors.onErrorContainer,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    _error!,
-                                    style: textTheme.bodyMedium?.copyWith(
-                                      color: colors.onErrorContainer,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 32),
-                      if (isOffline) ...[
-                        Semantics(
-                          label:
-                              'No internet connection. Connect to the internet '
-                              'to continue.',
-                          liveRegion: true,
-                          excludeSemantics: true,
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.wifi_off,
-                                color: colors.onSurfaceVariant,
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  'No internet connection. Connect to the '
-                                  'internet to continue.',
-                                  style: textTheme.bodyMedium?.copyWith(
-                                    color: colors.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
-                      Semantics(
-                        label: isOffline
-                            ? 'Connect Spotify unavailable. No internet connection'
-                            : _isConnecting
-                                ? 'Connecting to Spotify'
-                                : 'Connect Spotify',
-                        button: true,
-                        enabled: canConnect,
-                        liveRegion: _isConnecting,
-                        onTap: canConnect ? _connect : null,
-                        excludeSemantics: true,
-                        child: FilledButton.icon(
-                          onPressed: canConnect ? _connect : null,
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size.fromHeight(56),
-                            backgroundColor: const Color(0xFF1ED760),
-                            foregroundColor: const Color(0xFF052E16),
-                            disabledBackgroundColor:
-                                colors.surfaceContainerHigh,
-                            disabledForegroundColor: colors.onSurfaceVariant,
-                          ),
-                          icon: _isConnecting
-                              ? const SizedBox.square(
-                                  dimension: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.5,
-                                  ),
-                                )
-                              : const Icon(Icons.music_note),
-                          label: Text(
-                            _isConnecting
-                                ? 'Complete sign-in with Spotify'
-                                : 'Connect Spotify',
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ),
-                      if (widget.onSkip != null) ...[
-                        const SizedBox(height: 12),
-                        OutlinedButton(
-                          onPressed: _isConnecting ? null : widget.onSkip,
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size.fromHeight(48),
-                            side: BorderSide(color: colors.outline),
-                          ),
-                          child: const Text(
-                            'Continue without Spotify',
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 16),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            Icons.lock_outline,
-                            size: 18,
-                            color: colors.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Your password stays with Spotify. Pacify asks '
-                              'only to see and control playback. Spotify Premium '
-                              'will be required for pace-matched playback.',
-                              style: textTheme.bodySmall?.copyWith(
-                                color: colors.onSurfaceVariant,
-                                height: 1.4,
-                              ),
-                            ),
-                          ),
-                        ],
                       ),
                     ],
                   ),
                 ),
-              ),
+              ],
             );
-          },
+          }
+          return Column(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        height: constraints.maxHeight *
+                            (constraints.maxHeight < 700 ? 0.24 : 0.32),
+                        child: field,
+                      ),
+                      const _Story(),
+                      if (!pinsActions) SafeArea(top: false, child: actions),
+                    ],
+                  ),
+                ),
+              ),
+              if (pinsActions) SafeArea(top: false, child: actions),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _Field extends StatelessWidget {
+  const _Field({required this.isConnecting});
+
+  final bool isConnecting;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = PacifyPalette.of(context);
+    return ColoredBox(
+      color: palette.field,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: ExcludeSemantics(
+            child: Feet(
+              sideways: true,
+              pose: isConnecting ? const FeetPose(rhythm: 1) : const FeetPose(),
+              stepsPerMinute: 110,
+              colors: FeetColors.field(palette),
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-class _Benefit extends StatelessWidget {
-  const _Benefit({
-    required this.icon,
-    required this.title,
-    required this.description,
-  });
-
-  final IconData icon;
-  final String title;
-  final String description;
+class _Story extends StatelessWidget {
+  const _Story();
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+    final palette = PacifyPalette.of(context);
+    final body = gabarito(18, height: 1.35, color: palette.softInk);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.4,
+              child: Text(
+                'Music that keeps up with your feet',
+                style: gabarito(
+                  MediaQuery.sizeOf(context).width < 360 ? 32 : 40,
+                  weight: 800,
+                  height: 1,
+                  color: palette.ink,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Pacify senses your steps through your phone and measures your '
+            'pace, even in the background while you focus on the run.',
+            style: body,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Connect Spotify and Pacify will choose music that fits your '
+            'cadence.',
+            style: body,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Your password stays with Spotify. Pacify asks only to see and '
+            'control playback. Pace-matched playback will need Spotify '
+            'Premium.',
+            style: gabarito(15, height: 1.4, color: palette.softInk),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: colors.surfaceContainer,
-            borderRadius: BorderRadius.circular(14),
+class _Actions extends StatelessWidget {
+  const _Actions({
+    required this.isConnecting,
+    required this.isOffline,
+    this.error,
+    this.onConnect,
+    this.onSkip,
+  });
+
+  final bool isConnecting;
+  final bool isOffline;
+  final String? error;
+  final VoidCallback? onConnect;
+  final VoidCallback? onSkip;
+
+  @override
+  Widget build(BuildContext context) {
+    final error = this.error;
+    final notices = [
+      if (isConnecting)
+        const _Notice(
+          icon: Icons.open_in_new_rounded,
+          text: 'Finish signing in with Spotify, then come back here.',
+          isProblem: false,
+        )
+      else ...[
+        if (error != null)
+          _Notice(icon: Icons.error_rounded, text: error, isProblem: true),
+        if (isOffline)
+          const _Notice(
+            icon: Icons.wifi_off_rounded,
+            text: 'You’re offline. Connect to the internet to link Spotify.',
+            isProblem: true,
           ),
-          child: Icon(icon, color: colors.primary),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                description,
-                style: textTheme.bodyMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  height: 1.35,
-                ),
-              ),
-            ],
-          ),
-        ),
       ],
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final notice in notices) ...[
+            notice,
+            const SizedBox(height: 12),
+          ],
+          LaceButton(
+            label: isConnecting ? 'Connecting…' : 'Connect Spotify',
+            semanticLabel: isConnecting
+                ? 'Connecting to Spotify'
+                : isOffline
+                    ? 'Connect Spotify, unavailable while offline'
+                    : null,
+            minHeight: 68,
+            textSize: 22,
+            onPressed: onConnect,
+          ),
+          if (onSkip != null) ...[
+            const SizedBox(height: 10),
+            LaceButton(
+              label: 'Continue without Spotify',
+              tone: LaceTone.quiet,
+              minHeight: 56,
+              textSize: 18,
+              onPressed: isConnecting ? null : onSkip,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Notice extends StatelessWidget {
+  const _Notice({
+    required this.icon,
+    required this.text,
+    required this.isProblem,
+  });
+
+  final IconData icon;
+  final String text;
+  final bool isProblem;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = PacifyPalette.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              size: 28,
+              color: isProblem ? palette.alert : palette.ink,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                text,
+                style: gabarito(
+                  17,
+                  weight: 600,
+                  height: 1.25,
+                  color: palette.ink,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

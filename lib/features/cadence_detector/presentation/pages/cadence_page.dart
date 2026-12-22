@@ -1,11 +1,15 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:pacify/features/cadence_detector/data/services/run_recorder.dart';
 import 'package:pacify/features/cadence_detector/data/services/sensor_service.dart';
 import 'package:pacify/features/cadence_detector/presentation/bloc/cadence_bloc.dart';
 import 'package:pacify/features/cadence_detector/presentation/pages/cadence_debug_page.dart';
 import 'package:pacify/features/cadence_detector/presentation/pages/run_recorder_page.dart';
+import 'package:pacify/ui/feet.dart';
+import 'package:pacify/ui/lace.dart';
+import 'package:pacify/ui/pacify_theme.dart';
 
 class CadencePage extends StatelessWidget {
   const CadencePage({super.key, this.onOpenSettings, this.bloc});
@@ -47,40 +51,98 @@ class _CadencePageContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: BlocBuilder<CadenceBloc, CadenceState>(
-        builder: (context, state) {
-          if (state is CadenceError) {
-            return _CadenceErrorView(
-              message: state.message,
-              onOpenSettings: onOpenSettings,
-            );
-          }
-          if (state is CadenceLoaded) {
-            final isStopped = state.currentState == 'stopped';
-            return CadenceDashboard(
-              state: state,
-              onOpenSettings: onOpenSettings,
-              onToggleTracking: () {
-                context.read<CadenceBloc>().add(
-                      isStopped
-                          ? StartCadenceDetection()
-                          : StopCadenceDetection(),
-                    );
-              },
-            );
-          }
-
-          return _LoadingCadenceView(
-            onOpenSettings: onOpenSettings,
-            onStopTracking: () {
-              context.read<CadenceBloc>().add(StopCadenceDetection());
-            },
-          );
+    return BlocBuilder<CadenceBloc, CadenceState>(
+      builder: (context, state) => CadenceDashboard(
+        state: state,
+        onOpenSettings: onOpenSettings,
+        onToggleTracking: () {
+          final isStopped = state is CadenceError ||
+              state is CadenceLoaded && state.currentState == 'stopped';
+          context.read<CadenceBloc>().add(
+                isStopped ? StartCadenceDetection() : StopCadenceDetection(),
+              );
         },
       ),
     );
   }
+}
+
+class _Reading {
+  const _Reading({
+    required this.pose,
+    required this.headline,
+    required this.detail,
+    this.steps,
+    this.words = '',
+    this.signal = 0,
+    this.isRunning = true,
+    this.action = 'Stop',
+  });
+
+  factory _Reading.of(CadenceState state) {
+    if (state is CadenceError) {
+      return _Reading(
+        pose: FeetPose.failed,
+        words: 'Not\ntracking',
+        headline: 'Tracking could not start',
+        detail: state.message,
+        isRunning: false,
+        action: 'Try again',
+      );
+    }
+    if (state is! CadenceLoaded) {
+      return const _Reading(
+        pose: FeetPose.loading,
+        words: 'Start\nrunning',
+        headline: 'Listening for your steps',
+        detail: 'The first reading takes about 5 seconds',
+      );
+    }
+
+    final steps = state.hasReliableCadence ? state.bpm.round() : null;
+    if (state.currentState == 'stopped') {
+      return _Reading(
+        pose: FeetPose.stopped,
+        steps: steps,
+        words: 'Ready',
+        headline: 'Stopped',
+        detail:
+            steps == null ? 'Press start, then run' : 'Showing your last pace',
+        isRunning: false,
+        action: 'Start',
+      );
+    }
+    if (steps == null) {
+      return const _Reading(
+        pose: FeetPose.searching,
+        words: 'Keep\ngoing',
+        headline: 'No steady pace yet',
+        detail: 'Keep your rhythm and hold the phone snug',
+      );
+    }
+    final isSampling = state.currentState == 'sampling';
+    final (signal, detail) = switch (state.confidence) {
+      < 0.16 => (1, 'Weak signal, hold the phone snug'),
+      < 0.28 => (3, 'Good signal'),
+      _ => (4, 'Strong signal'),
+    };
+    return _Reading(
+      pose: isSampling ? FeetPose.measuring : FeetPose.holding,
+      steps: steps,
+      headline: isSampling ? 'Measuring now' : 'Holding this pace',
+      detail: isSampling || signal == 1 ? detail : '$detail, next check soon',
+      signal: signal,
+    );
+  }
+
+  final FeetPose pose;
+  final int? steps;
+  final String words;
+  final String headline;
+  final String detail;
+  final int signal;
+  final bool isRunning;
+  final String action;
 }
 
 class CadenceDashboard extends StatelessWidget {
@@ -88,88 +150,105 @@ class CadenceDashboard extends StatelessWidget {
     super.key,
     required this.state,
     this.onOpenSettings,
-    this.onToggleTracking,
+    required this.onToggleTracking,
   });
 
-  final CadenceLoaded state;
+  final CadenceState state;
   final VoidCallback? onOpenSettings;
-  final VoidCallback? onToggleTracking;
+  final VoidCallback onToggleTracking;
 
-  @override
-  Widget build(BuildContext context) {
-    final isStopped = state.currentState == 'stopped';
-    final confidence = (state.confidence.clamp(0.0, 1.0) * 100).round();
-    final pace = state.hasReliableCadence ? state.bpm.toStringAsFixed(0) : '--';
-    final actionLabel =
-        isStopped ? 'Start pace tracking' : 'Stop pace tracking';
-
-    return _CadenceShell(
-      onOpenSettings: onOpenSettings,
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Visibility(
-            visible: !isStopped,
-            maintainState: true,
-            maintainAnimation: true,
-            maintainSize: true,
-            child: _MonitoringStatus(
-              phase: isStopped ? 'sampling' : state.currentState,
-            ),
-          ),
-          const SizedBox(height: 24),
-          _PaceBlock(
-            pace: pace,
-            onTap: onToggleTracking,
-            actionLabel: onToggleTracking == null ? null : actionLabel,
-            isStopped: isStopped,
-          ),
-          const SizedBox(height: 24),
-          _Confidence(value: confidence),
-        ],
-      ),
-    );
+  void _toggle() {
+    HapticFeedback.mediumImpact();
+    onToggleTracking();
   }
-}
-
-class _CadenceShell extends StatelessWidget {
-  const _CadenceShell({required this.body, this.onOpenSettings});
-
-  final Widget body;
-  final VoidCallback? onOpenSettings;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return ColoredBox(
-      color: theme.scaffoldBackgroundColor,
-      child: SafeArea(
+    final reading = _Reading.of(state);
+    return Scaffold(
+      body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final horizontalPadding = constraints.maxWidth < 360 ? 16.0 : 24.0;
-            final headerGap = constraints.maxHeight < 500 ? 20.0 : 40.0;
-
-            return SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(
-                horizontalPadding,
-                16,
-                horizontalPadding,
-                24,
+            final feet = _FeetButton(
+              reading: reading,
+              onStart: reading.isRunning ? null : _toggle,
+            );
+            final bar = _TopBar(onOpenSettings: onOpenSettings);
+            final status = _Status(reading: reading);
+            final isWide = constraints.maxWidth > constraints.maxHeight;
+            final control = MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.4,
+              child: LaceButton(
+                label: reading.action,
+                semanticLabel: switch (reading.action) {
+                  'Try again' => 'Try to start tracking again',
+                  final action => '$action tracking',
+                },
+                icon: reading.isRunning
+                    ? Icons.stop_rounded
+                    : Icons.play_arrow_rounded,
+                tone: reading.isRunning ? LaceTone.stop : LaceTone.go,
+                minHeight:
+                    (constraints.maxHeight * (isWide ? 0.32 : 0.125)).clamp(
+                  84,
+                  120,
+                ),
+                textSize: 36,
+                onPressed: _toggle,
               ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 520),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _Header(onOpenSettings: onOpenSettings),
-                      SizedBox(height: headerGap),
-                      body,
+            );
+
+            if (isWide) {
+              return Row(
+                children: [
+                  Expanded(child: feet),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: SingleChildScrollView(
+                            child: Column(children: [bar, status]),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                          child: control,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            }
+            return Column(
+              children: [
+                Expanded(
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Column(
+                          children: [
+                            bar,
+                            Expanded(
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(minHeight: 240),
+                                child: feet,
+                              ),
+                            ),
+                            status,
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
-              ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  child: control,
+                ),
+              ],
             );
           },
         ),
@@ -178,349 +257,210 @@ class _CadenceShell extends StatelessWidget {
   }
 }
 
-class _Header extends StatelessWidget {
-  const _Header({this.onOpenSettings});
+class _TopBar extends StatelessWidget {
+  const _TopBar({this.onOpenSettings});
 
   final VoidCallback? onOpenSettings;
 
+  void _openDiagnostics(BuildContext context) {
+    final bloc = context.read<CadenceBloc>();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => BlocProvider.value(
+          value: bloc,
+          child: const CadenceDebugPage(),
+        ),
+      ),
+    );
+  }
+
+  void _openRecorder(BuildContext context) {
+    final bloc = context.read<CadenceBloc>();
+    final recorder = context.read<RunRecorder>();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => RunRecorderPage(
+          recorder: recorder,
+          startTracking: () => bloc.add(StartCadenceDetection()),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final palette = PacifyPalette.of(context);
 
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            'Pacify',
-            style: textTheme.headlineMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.6,
-            ),
-          ),
-        ),
-        if (kDebugMode)
-          SizedBox.square(
-            dimension: 48,
-            child: IconButton(
-              tooltip: 'Open detector diagnostics',
-              icon: const Icon(Icons.monitor_heart_outlined),
-              onPressed: () {
-                final bloc = context.read<CadenceBloc>();
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (context) => BlocProvider.value(
-                      value: bloc,
-                      child: const CadenceDebugPage(),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
+    Widget action(String tooltip, IconData icon, VoidCallback? onPressed) =>
         SizedBox.square(
           dimension: 48,
           child: IconButton(
-            tooltip: 'Record a run',
-            icon: const Icon(Icons.fiber_manual_record_outlined),
-            onPressed: () {
-              final bloc = context.read<CadenceBloc>();
-              final recorder = context.read<RunRecorder>();
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (context) => RunRecorderPage(
-                    recorder: recorder,
-                    startTracking: () => bloc.add(StartCadenceDetection()),
-                  ),
-                ),
-              );
-            },
+            tooltip: tooltip,
+            icon: Icon(icon, size: 28, color: palette.ink),
+            onPressed: onPressed,
           ),
-        ),
-        if (onOpenSettings != null)
-          SizedBox.square(
-            dimension: 48,
-            child: IconButton(
-              tooltip: 'Open settings',
-              icon: const Icon(Icons.settings_outlined),
-              onPressed: onOpenSettings,
-            ),
-          ),
-      ],
-    );
-  }
-}
+        );
 
-class _MonitoringStatus extends StatelessWidget {
-  const _MonitoringStatus({required this.phase});
-
-  final String phase;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final (label, icon, color) = switch (phase) {
-      'sampling' => ('Measuring now', Icons.sensors, colors.tertiary),
-      _ => ('Between samples', Icons.schedule, colors.secondary),
-    };
-
-    return Semantics(
-      label: 'Monitoring phase: $label',
-      excludeSemantics: true,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 8, 12, 0),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 20, color: color),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: color,
-                    fontWeight: FontWeight.w600,
-                  ),
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Pacify',
+                style: gabarito(24, weight: 800, color: palette.ink),
+              ),
             ),
           ),
+          if (kDebugMode)
+            action(
+              'Open detector diagnostics',
+              Icons.monitor_heart_outlined,
+              () => _openDiagnostics(context),
+            ),
+          action(
+            'Record a run',
+            Icons.fiber_manual_record_outlined,
+            () => _openRecorder(context),
+          ),
+          if (onOpenSettings != null)
+            action('Open settings', Icons.settings_rounded, onOpenSettings),
         ],
       ),
     );
   }
 }
 
-class _PaceBlock extends StatelessWidget {
-  const _PaceBlock({
-    required this.pace,
-    this.onTap,
-    this.actionLabel,
-    this.isStopped = false,
-  });
+class _FeetButton extends StatelessWidget {
+  const _FeetButton({required this.reading, this.onStart});
 
-  final String pace;
-  final VoidCallback? onTap;
-  final String? actionLabel;
-  final bool isStopped;
+  final _Reading reading;
+  final VoidCallback? onStart;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final paceLabel =
-        pace == '--' ? 'Pace unavailable' : 'Pace: $pace beats per minute';
-    final backgroundColor = isStopped ? colors.error : colors.primary;
-    final foregroundColor = isStopped ? colors.onError : colors.onPrimary;
-    final semanticsLabel = actionLabel == null
-        ? paceLabel
-        : isStopped
-            ? '$paceLabel. Tracking stopped. $actionLabel'
-            : '$paceLabel. $actionLabel';
-
+    final palette = PacifyPalette.of(context);
+    final steps = reading.steps;
+    final words = reading.words.replaceAll('\n', ' ');
     return Semantics(
-      label: semanticsLabel,
-      button: onTap != null,
-      onTap: onTap,
+      container: true,
+      button: onStart != null,
+      liveRegion: reading.pose == FeetPose.failed,
+      label: '${steps == null ? words : '$steps steps per minute'}. '
+          '${reading.headline}. ${reading.detail}.',
+      onTap: onStart,
+      onTapHint: onStart == null ? null : 'start tracking',
       excludeSemantics: true,
-      child: Material(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(24),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(24),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
-            child: Column(
-              children: [
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    pace,
-                    maxLines: 1,
-                    style: textTheme.displayLarge?.copyWith(
-                      color: foregroundColor,
-                      fontSize: 88,
-                      fontWeight: FontWeight.w700,
-                      height: 0.95,
-                      letterSpacing: -2,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'BPM',
-                  style: textTheme.labelLarge?.copyWith(
-                    color: foregroundColor,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.6,
-                  ),
-                ),
-                if (actionLabel != null) ...[
-                  const SizedBox(height: 24),
-                  Row(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onStart,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Feet(
+                pose: reading.pose,
+                stepsPerMinute: (steps ?? 0).toDouble(),
+                colors: FeetColors.ground(palette),
+              ),
+            ),
+            Positioned.fill(
+              child: Align(
+                alignment: const Alignment(0, 0.2),
+                child: FractionallySizedBox(
+                  widthFactor: 0.92,
+                  heightFactor: steps == null ? 0.36 : 0.46,
+                  child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(
-                        isStopped ? Icons.play_arrow : Icons.stop,
-                        size: 18,
-                        color: foregroundColor,
-                      ),
-                      const SizedBox(width: 6),
                       Flexible(
-                        child: Text(
-                          isStopped
-                              ? 'Start tracking'
-                              : 'Tap to ${actionLabel!.toLowerCase()}',
-                          textAlign: TextAlign.center,
-                          style: textTheme.labelLarge?.copyWith(
-                            color: foregroundColor,
-                            fontWeight: FontWeight.w600,
+                        child: FittedBox(
+                          child: Text(
+                            steps?.toString() ?? reading.words,
+                            textAlign: TextAlign.center,
+                            textScaler: TextScaler.noScaling,
+                            style: gabarito(
+                              steps == null ? 96 : 220,
+                              weight: 900,
+                              height: steps == null ? 0.92 : 0.86,
+                              color: palette.ink,
+                            ),
                           ),
                         ),
                       ),
+                      if (steps != null)
+                        MediaQuery.withClampedTextScaling(
+                          maxScaleFactor: 1.5,
+                          child: Text(
+                            'steps per minute',
+                            maxLines: 1,
+                            style:
+                                gabarito(22, weight: 700, color: palette.ink),
+                          ),
+                        ),
                     ],
                   ),
-                ],
-              ],
+                ),
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _Confidence extends StatelessWidget {
-  const _Confidence({required this.value});
+class _Status extends StatelessWidget {
+  const _Status({required this.reading});
 
-  final int value;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Semantics(
-      label: 'Confidence: $value percent',
-      excludeSemantics: true,
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Confidence',
-                  style: textTheme.titleSmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              Text(
-                '$value%',
-                style: textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          LinearProgressIndicator(
-            value: value / 100,
-            minHeight: 8,
-            borderRadius: BorderRadius.circular(4),
-            color: colors.primary,
-            backgroundColor: colors.surfaceContainerHighest,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LoadingCadenceView extends StatelessWidget {
-  const _LoadingCadenceView({
-    required this.onStopTracking,
-    this.onOpenSettings,
-  });
-
-  final VoidCallback onStopTracking;
-  final VoidCallback? onOpenSettings;
+  final _Reading reading;
 
   @override
   Widget build(BuildContext context) {
-    return _CadenceShell(
-      onOpenSettings: onOpenSettings,
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Visibility(
-            visible: false,
-            maintainState: true,
-            maintainAnimation: true,
-            maintainSize: true,
-            child: _MonitoringStatus(phase: 'sampling'),
-          ),
-          const SizedBox(height: 24),
-          _PaceBlock(
-            pace: '--',
-            onTap: onStopTracking,
-            actionLabel: 'Stop pace tracking',
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CadenceErrorView extends StatelessWidget {
-  const _CadenceErrorView({required this.message, this.onOpenSettings});
-
-  final String message;
-  final VoidCallback? onOpenSettings;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-
-    return _CadenceShell(
-      onOpenSettings: onOpenSettings,
-      body: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 32),
+    final palette = PacifyPalette.of(context);
+    return ExcludeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 10, 24, 8),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Semantics(
-              label: 'Error: $message',
-              liveRegion: true,
-              excludeSemantics: true,
-              child: Column(
-                children: [
-                  Icon(Icons.error_outline, color: colors.error, size: 40),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Monitoring unavailable',
-                    textAlign: TextAlign.center,
-                    style: textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    message,
-                    textAlign: TextAlign.center,
-                    style: textTheme.bodyLarge?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+            MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.5,
+              child: Text(
+                reading.headline,
+                style: gabarito(
+                  30,
+                  weight: 800,
+                  height: 1.15,
+                  color: palette.ink,
+                ),
               ),
             ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: () {
-                context.read<CadenceBloc>().add(StartCadenceDetection());
-              },
-              icon: const Icon(Icons.refresh),
-              label: const Text('Try again'),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                if (reading.pose == FeetPose.failed) ...[
+                  Icon(Icons.error_rounded, size: 24, color: palette.alert),
+                  const SizedBox(width: 8),
+                ],
+                if (reading.signal > 0) ...[
+                  LaceBars(filled: reading.signal),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: Text(
+                    reading.detail,
+                    style: gabarito(
+                      18,
+                      weight: 500,
+                      height: 1.25,
+                      color: palette.softInk,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

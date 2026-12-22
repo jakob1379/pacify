@@ -22,13 +22,9 @@ void main() {
         ),
       );
 
-      expect(find.text('Pacify'), findsOneWidget);
-      expect(find.text('Music that keeps up.'), findsOneWidget);
-      expect(find.text('Measure your pace'), findsOneWidget);
-      expect(find.text('Match the music'), findsOneWidget);
-      expect(find.text('Keep moving'), findsOneWidget);
+      expect(find.text('Music that keeps up with your feet'), findsOneWidget);
       expect(
-        find.textContaining('will use it to play Spotify music'),
+        find.textContaining('will choose music that fits your cadence'),
         findsOneWidget,
       );
       expect(find.bySemanticsLabel('Connect Spotify'), findsOneWidget);
@@ -70,10 +66,8 @@ void main() {
       expect(attempts, 1);
       expect(find.text('Connection was cancelled.'), findsOneWidget);
       expect(
-        find.bySemanticsLabel(
-          'Spotify connection error: Connection was cancelled.',
-        ),
-        findsOneWidget,
+        tester.getSemantics(find.text('Connection was cancelled.')),
+        containsSemantics(isLiveRegion: true),
       );
 
       await tester.ensureVisible(connectButton);
@@ -87,11 +81,12 @@ void main() {
 
   testWidgets('disables Spotify connection while offline', (tester) async {
     final semantics = tester.ensureSemantics();
+    var attempts = 0;
     try {
       await tester.pumpWidget(
         MaterialApp(
           home: SpotifyOnboardingPage(
-            connect: () async {},
+            connect: () async => attempts++,
             checkInternetConnection: () async => false,
             onConnected: () {},
           ),
@@ -100,30 +95,95 @@ void main() {
       await tester.pump();
 
       expect(
-        find.text(
-          'No internet connection. Connect to the internet to continue.',
-        ),
+        find.text('You’re offline. Connect to the internet to link Spotify.'),
         findsOneWidget,
       );
       expect(
-        find.bySemanticsLabel(
-          'Connect Spotify unavailable. No internet connection',
+        tester.getSemantics(
+          find.bySemanticsLabel('Connect Spotify, unavailable while offline'),
         ),
-        findsOneWidget,
+        containsSemantics(
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: false,
+        ),
       );
-      final buttonFinder = find.byWidgetPredicate(
-        (widget) => widget is FilledButton,
-      );
-      final button = tester.widget<FilledButton>(buttonFinder);
-      final colors = Theme.of(tester.element(buttonFinder)).colorScheme;
-      expect(button.onPressed, isNull);
-      expect(
-        button.style?.backgroundColor?.resolve({WidgetState.disabled}),
-        colors.surfaceContainerHigh,
-      );
+      await tester.tap(find.text('Connect Spotify'));
+      expect(attempts, 0);
     } finally {
       semantics.dispose();
     }
+  });
+
+  testWidgets('shows why sign-in failed even when the phone is offline', (
+    tester,
+  ) async {
+    final connection = Completer<void>();
+    var isOnline = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SpotifyOnboardingPage(
+          connect: () => connection.future,
+          checkInternetConnection: () async => isOnline,
+          onConnected: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.ensureVisible(find.text('Connect Spotify'));
+    await tester.tap(find.text('Connect Spotify'));
+    await tester.pump();
+
+    isOnline = false;
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    connection.completeError(const SpotifyAuthException('Spotify said no.'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Spotify said no.'), findsOneWidget);
+    expect(find.textContaining('You’re offline'), findsOneWidget);
+
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Spotify said no.'), findsOneWidget);
+  });
+
+  testWidgets('Spotify can be skipped in landscape after a long error', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(568, 320);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    var skipped = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SpotifyOnboardingPage(
+          connect: () async => throw const SpotifyAuthException(
+            'Spotify sign-in port is unavailable. Close other apps using '
+            'port 8888 and try again.',
+          ),
+          onConnected: () {},
+          onSkip: () => skipped = true,
+        ),
+      ),
+    );
+    await tester.tap(find.text('Connect Spotify'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    await tester.ensureVisible(find.text('Continue without Spotify'));
+    await tester.pump();
+    await tester.tap(find.text('Continue without Spotify'));
+    expect(skipped, isTrue);
   });
 
   testWidgets('shows progress and prevents duplicate connection attempts', (
@@ -150,10 +210,12 @@ void main() {
     await tester.pump();
 
     expect(attempts, 1);
-    expect(find.text('Complete sign-in with Spotify'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(
+      find.text('Finish signing in with Spotify, then come back here.'),
+      findsOneWidget,
+    );
 
-    await tester.tap(find.text('Complete sign-in with Spotify'));
+    await tester.tap(find.text('Connecting…'));
     await tester.pump();
     expect(attempts, 1);
 
@@ -336,12 +398,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(SpotifyOnboardingPage), findsOneWidget);
-    expect(find.text('Music that keeps up.'), findsOneWidget);
+    expect(find.text('Music that keeps up with your feet'), findsOneWidget);
     expect(find.text('Continue without Spotify'), findsOneWidget);
   });
 
-  testWidgets('user can skip Spotify onboarding and connect later from settings',
-      (
+  testWidgets(
+      'user can skip Spotify onboarding and connect later from settings', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -361,7 +423,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(SettingsPage), findsOneWidget);
-    expect(find.text('Not connected'), findsOneWidget);
+    expect(find.text('Spotify is not connected'), findsOneWidget);
     expect(find.text('Connect Spotify'), findsOneWidget);
 
     await tester.tap(find.text('Connect Spotify'));
@@ -412,7 +474,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(SettingsPage), findsOneWidget);
-    expect(find.text('Connections'), findsOneWidget);
+    expect(find.text('Spotify is connected'), findsOneWidget);
     expect(find.text('Disconnect Spotify'), findsOneWidget);
 
     await tester.tap(find.text('Disconnect Spotify'));
@@ -420,7 +482,7 @@ void main() {
     expect(find.text('Disconnect Spotify?'), findsOneWidget);
     expect(service.disconnected, isFalse);
 
-    await tester.tap(find.text('Cancel'));
+    await tester.tap(find.text('Stay connected'));
     await tester.pump();
     expect(find.byType(SettingsPage), findsOneWidget);
     expect(service.disconnected, isFalse);
@@ -569,15 +631,24 @@ void main() {
           expect(find.text('Settings'), findsOneWidget);
           expect(find.text('Disconnect Spotify'), findsOneWidget);
           expect(
-            tester.getSemantics(find.text('Connections')),
-            containsSemantics(label: 'Connections', isHeader: true),
+            tester.getSemantics(find.text('Settings')),
+            containsSemantics(
+              label: 'Settings',
+              isHeader: true,
+              namesRoute: true,
+            ),
           );
           await tester.ensureVisible(find.text('Disconnect Spotify'));
           await tester.tap(find.text('Disconnect Spotify'));
           await tester.pumpAndSettle();
-          expect(find.text('Disconnect Spotify?'), findsOneWidget);
+          expect(
+            tester.getSemantics(find.text('Disconnect Spotify?')),
+            containsSemantics(namesRoute: true),
+          );
           expect(tester.takeException(), isNull);
-          await tester.tap(find.text('Cancel'));
+          await tester.ensureVisible(find.text('Stay connected'));
+          await tester.pump();
+          await tester.tap(find.text('Stay connected'));
           await tester.pumpAndSettle();
         }
       }
@@ -615,7 +686,7 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.text('Music that keeps up.'), findsOneWidget);
+        expect(find.text('Music that keeps up with your feet'), findsOneWidget);
         expect(find.text('Connect Spotify'), findsOneWidget);
         expect(find.text('Continue without Spotify'), findsOneWidget);
         expect(tester.takeException(), isNull);
