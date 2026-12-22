@@ -176,23 +176,26 @@ class CadenceDashboard extends StatelessWidget {
             final bar = _TopBar(onOpenSettings: onOpenSettings);
             final status = _Status(reading: reading);
             final isWide = constraints.maxWidth > constraints.maxHeight;
-            final control = LaceButton(
-              label: reading.action,
-              semanticLabel: switch (reading.action) {
-                'Try again' => 'Try to start tracking again',
-                final action => '$action tracking',
-              },
-              icon: reading.isRunning
-                  ? Icons.stop_rounded
-                  : Icons.play_arrow_rounded,
-              tone: reading.isRunning ? LaceTone.stop : LaceTone.go,
-              minHeight:
-                  (constraints.maxHeight * (isWide ? 0.32 : 0.125)).clamp(
-                84,
-                120,
+            final control = MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.4,
+              child: LaceButton(
+                label: reading.action,
+                semanticLabel: switch (reading.action) {
+                  'Try again' => 'Try to start tracking again',
+                  final action => '$action tracking',
+                },
+                icon: reading.isRunning
+                    ? Icons.stop_rounded
+                    : Icons.play_arrow_rounded,
+                tone: reading.isRunning ? LaceTone.stop : LaceTone.go,
+                minHeight:
+                    (constraints.maxHeight * (isWide ? 0.32 : 0.125)).clamp(
+                  84,
+                  120,
+                ),
+                textSize: 36,
+                onPressed: _toggle,
               ),
-              textSize: 36,
-              onPressed: _toggle,
             );
 
             if (isWide) {
@@ -243,10 +246,7 @@ class CadenceDashboard extends StatelessWidget {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                  child: MediaQuery.withClampedTextScaling(
-                    maxScaleFactor: 1.4,
-                    child: control,
-                  ),
+                  child: control,
                 ),
               ],
             );
@@ -348,6 +348,7 @@ class _FeetButton extends StatelessWidget {
     return Semantics(
       container: true,
       button: onStart != null,
+      liveRegion: reading.pose == FeetPose.failed,
       label: '${steps == null ? words : '$steps steps per minute'}. '
           '${reading.headline}. ${reading.detail}.',
       onTap: onStart,

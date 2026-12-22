@@ -171,10 +171,17 @@ class _SpotifyOnboardingPageState extends State<SpotifyOnboardingPage>
                   ),
                 ),
                 Expanded(
-                  child: Column(
-                    children: [
-                      Expanded(child: field),
-                      SafeArea(top: false, left: false, child: actions),
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Column(
+                          children: [
+                            Expanded(child: field),
+                            SafeArea(top: false, left: false, child: actions),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -305,32 +312,33 @@ class _Actions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final error = this.error;
-    final notice = isConnecting
-        ? const _Notice(
-            icon: Icons.open_in_new_rounded,
-            text: 'Finish signing in with Spotify, then come back here.',
-            isProblem: false,
-          )
-        : isOffline
-            ? const _Notice(
-                icon: Icons.wifi_off_rounded,
-                text: 'You’re offline. Connect to the internet to link '
-                    'Spotify.',
-                isProblem: true,
-              )
-            : error == null
-                ? null
-                : _Notice(
-                    icon: Icons.error_rounded,
-                    text: error,
-                    isProblem: true,
-                  );
+    final notices = [
+      if (isConnecting)
+        const _Notice(
+          icon: Icons.open_in_new_rounded,
+          text: 'Finish signing in with Spotify, then come back here.',
+          isProblem: false,
+        )
+      else ...[
+        if (error != null)
+          _Notice(icon: Icons.error_rounded, text: error, isProblem: true),
+        if (isOffline)
+          const _Notice(
+            icon: Icons.wifi_off_rounded,
+            text: 'You’re offline. Connect to the internet to link Spotify.',
+            isProblem: true,
+          ),
+      ],
+    ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (notice != null) ...[notice, const SizedBox(height: 12)],
+          for (final notice in notices) ...[
+            notice,
+            const SizedBox(height: 12),
+          ],
           LaceButton(
             label: isConnecting ? 'Connecting…' : 'Connect Spotify',
             semanticLabel: isConnecting

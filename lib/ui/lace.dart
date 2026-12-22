@@ -31,6 +31,12 @@ class _LaceButtonState extends State<LaceButton> {
   bool _isPressed = false;
 
   @override
+  void didUpdateWidget(LaceButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onPressed == null) _isPressed = false;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final palette = PacifyPalette.of(context);
     final isEnabled = widget.onPressed != null;
@@ -43,6 +49,17 @@ class _LaceButtonState extends State<LaceButton> {
       LaceTone.go => (palette.go, palette.onGo),
       LaceTone.stop => (PacifyPalette.lace, PacifyPalette.onLace),
     };
+
+    final label = Text(
+      widget.label,
+      textAlign: TextAlign.center,
+      style: gabarito(
+        widget.textSize,
+        weight: widget.tone == LaceTone.quiet ? 600 : 800,
+        height: 1.15,
+        color: foreground,
+      ),
+    );
 
     return Semantics(
       button: true,
@@ -69,7 +86,11 @@ class _LaceButtonState extends State<LaceButton> {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: widget.onPressed,
-            onHighlightChanged: (value) => setState(() => _isPressed = value),
+            onHighlightChanged: (value) {
+              // InkWell also reports the release while it is being disabled,
+              // which is during a build.
+              if (value != _isPressed) setState(() => _isPressed = value);
+            },
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: widget.minHeight),
               child: Padding(
@@ -87,16 +108,10 @@ class _LaceButtonState extends State<LaceButton> {
                       SizedBox(width: widget.textSize * 0.35),
                     ],
                     Flexible(
-                      child: Text(
-                        widget.label,
-                        textAlign: TextAlign.center,
-                        style: gabarito(
-                          widget.textSize,
-                          weight: widget.tone == LaceTone.quiet ? 600 : 800,
-                          height: 1.15,
-                          color: foreground,
-                        ),
-                      ),
+                      // A single word would otherwise break in the middle.
+                      child: widget.icon != null || !widget.label.contains(' ')
+                          ? FittedBox(fit: BoxFit.scaleDown, child: label)
+                          : label,
                     ),
                   ],
                 ),

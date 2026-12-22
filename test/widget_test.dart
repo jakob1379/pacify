@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,7 @@ import 'package:pacify/features/cadence_detector/data/services/sensor_service.da
 import 'package:pacify/features/cadence_detector/presentation/bloc/cadence_bloc.dart';
 import 'package:pacify/features/cadence_detector/presentation/pages/cadence_page.dart';
 import 'package:pacify/main.dart';
+import 'package:pacify/ui/lace.dart';
 import 'package:pacify/ui/pacify_theme.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 
@@ -108,7 +110,8 @@ void main() {
     expect(toggles, 3);
   });
 
-  testWidgets('tracking can be stopped before the first reading', (
+  testWidgets('tracking can be stopped before the first reading and restarted',
+      (
     tester,
   ) async {
     final bloc = _TestCadenceBloc(CadenceLoading());
@@ -121,7 +124,12 @@ void main() {
     await tester.pump();
 
     expect(find.text('Press start, then run'), findsOneWidget);
-    expect(find.text('Start'), findsOneWidget);
+    await tester.tap(find.text('Start'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Listening for your steps'), findsOneWidget);
+    expect(find.text('Stop'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });
@@ -136,9 +144,49 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(find.text('No motion sensor'), findsNothing);
+    expect(find.text('Listening for your steps'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
+  });
+
+  testWidgets('announces a tracking failure but not every pace', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      await pumpDashboard(tester, const CadenceError('No motion sensor'));
+      expect(
+        tester.getSemantics(find.bySemanticsLabel(RegExp('No motion sensor'))),
+        containsSemantics(isLiveRegion: true),
+      );
+
+      await pumpDashboard(tester, samplingState);
+      expect(
+        tester.getSemantics(find.bySemanticsLabel(RegExp('^152 steps'))),
+        containsSemantics(isLiveRegion: false),
+      );
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  testWidgets('a button disabled while pressed springs back', (tester) async {
+    Future<void> pumpButton(VoidCallback? onPressed) => tester.pumpWidget(
+          MaterialApp(home: LaceButton(label: 'Go', onPressed: onPressed)),
+        );
+    double scale() =>
+        tester.widget<AnimatedScale>(find.byType(AnimatedScale)).scale;
+
+    await pumpButton(() {});
+    final gesture =
+        await tester.startGesture(tester.getCenter(find.text('Go')));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(scale(), lessThan(1));
+
+    await pumpButton(null);
+    expect(tester.takeException(), isNull);
+    expect(scale(), 1);
+    await gesture.up();
   });
 
   testWidgets('debug diagnostics icon opens the existing diagnostic page', (
@@ -197,6 +245,7 @@ void main() {
       (const Size(411, 914), 1.0),
       (const Size(320, 568), 2.0),
       (const Size(568, 320), 2.0),
+      (const Size(411, 380), 1.0),
     ]) {
       tester.view.physicalSize = size;
       tester.platformDispatcher.textScaleFactorTestValue = textScale;
@@ -212,6 +261,22 @@ void main() {
         await tester.pump(const Duration(seconds: 1));
 
         expect(tester.takeException(), isNull, reason: '$state at $size');
+        final label = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.byType(LaceButton),
+            matching: find.byType(Text),
+          ),
+        );
+        final lines = label
+            .getBoxesForSelection(
+              TextSelection(
+                baseOffset: 0,
+                extentOffset: label.text.toPlainText().length,
+              ),
+            )
+            .map((box) => box.top)
+            .toSet();
+        expect(lines, hasLength(1), reason: '$state at $size');
         await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
         await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
       }
