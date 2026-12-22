@@ -15,7 +15,7 @@ val keyProperties =
     }
 
 fun uploadKey(property: String, variable: String): String? =
-    (System.getenv(variable) ?: keyProperties.getProperty(property))?.takeIf { it.isNotBlank() }
+    listOf(System.getenv(variable), keyProperties.getProperty(property)).firstOrNull { !it.isNullOrBlank() }
 
 val uploadStoreFile = uploadKey("storeFile", "ANDROID_KEYSTORE_PATH")
 val uploadStorePassword = uploadKey("storePassword", "ANDROID_KEYSTORE_PASSWORD")

@@ -78,7 +78,7 @@
             flutter-analyze = {
               enable = true;
               entry = "flutter analyze";
-              types = [ "dart" ];
+              always_run = true;
               pass_filenames = false;
               stages = [ "pre-push" ];
             };

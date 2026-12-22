@@ -45,12 +45,9 @@ clean-gradle:
 stop-gradle:
     cd android && ./gradlew --stop
 
-# Xcode has no dev scheme, so a flavor would break iOS runs on macOS.
-run_flavor := if os() == "macos" { "" } else { "--flavor dev" }
-
-# Run on the automatically selected device.
+# Run on the automatically selected device (dev flavor when an Android device is attached).
 run: setup
-    flutter run {{ run_flavor }}
+    flutter run $(adb devices 2>/dev/null | awk 'NR > 1 && $2 == "device" {print "--flavor dev"; exit}')
 
 # Run on iOS.
 run-ios device_id: setup

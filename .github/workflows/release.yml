@@ -13,18 +13,20 @@ on:
 
 permissions: {}
 
+# One queue for release and deploy: a newer push replaces a waiting one before it creates a tag.
+concurrency:
+  group: release
+
 jobs:
   release:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    concurrency:
-      group: release
     outputs:
       tag: ${{ steps.version.outputs.tag }}
     steps:
-      # The tip of main, not the pushed commit, so queued runs never release out of order.
+      # The tip of main, not the pushed commit, so a later run never releases an older commit.
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -57,8 +59,6 @@ jobs:
     environment: google-play
     permissions:
       contents: read
-    concurrency:
-      group: google-play
     env:
       TAG: ${{ inputs.tag || needs.release.outputs.tag }}
     steps:

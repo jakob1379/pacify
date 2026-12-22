@@ -274,8 +274,8 @@ flutter test integration_test/
 
 ### Running on Multiple Devices
 ```bash
-# Run on all connected devices
-flutter run -d all
+# Run on all connected Android devices. For iOS, run separately without --flavor.
+flutter run -d all --flavor dev
 ```
 
 ## Troubleshooting
