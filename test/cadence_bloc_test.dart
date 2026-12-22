@@ -204,7 +204,6 @@ void main() {
 
     expect(trackingService.stopCalls, 1);
     expect(trackingService.clearPendingStopCalls, 1);
-    expect(trackingService.showStoppedNotificationCalls, 1);
     expect(sensor.stopListeningCalls, 1);
   });
 
@@ -237,7 +236,6 @@ void main() {
     await stopped;
 
     expect(trackingService.stopCalls, 2);
-    expect(trackingService.showStoppedNotificationCalls, 1);
     expect(trackingService.clearPendingStopCalls, 1);
     expect(sensor.stopListeningCalls, 1);
   });
@@ -321,19 +319,12 @@ class _FakeTrackingServiceController extends TrackingServiceController {
   final firstStopInvoked = Completer<void>();
   var stopCalls = 0;
   var clearPendingStopCalls = 0;
-  var showStoppedNotificationCalls = 0;
 
   @override
   void addStopTrackingCallback(void Function(Object data) callback) {}
 
   @override
   void removeStopTrackingCallback(void Function(Object data) callback) {}
-
-  @override
-  void setStartHandler(void Function() handler) {}
-
-  @override
-  void clearStartHandler() {}
 
   @override
   Future<bool> hasPendingStop() => pendingStop;
@@ -353,12 +344,4 @@ class _FakeTrackingServiceController extends TrackingServiceController {
     final resultIndex = stopCalls - 1;
     return resultIndex < stopResults.length ? stopResults[resultIndex] : true;
   }
-
-  @override
-  Future<void> showStoppedNotification() async {
-    showStoppedNotificationCalls++;
-  }
-
-  @override
-  Future<void> clearStoppedNotification() async {}
 }
