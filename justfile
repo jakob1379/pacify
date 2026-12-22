@@ -45,24 +45,27 @@ clean-gradle:
 stop-gradle:
     cd android && ./gradlew --stop
 
+# Xcode has no dev scheme, so a flavor would break iOS runs on macOS.
+run_flavor := if os() == "macos" { "" } else { "--flavor dev" }
+
 # Run on the automatically selected device.
 run: setup
-    flutter run
+    flutter run {{ run_flavor }}
 
 # Run on iOS.
 run-ios device_id: setup
     flutter run -d "{{ device_id }}"
 
-# Run on Android.
-run-android: setup
+# Run on Android (flavor: dev or prod).
+run-android flavor="dev": setup
     #!/usr/bin/env bash
     set -euo pipefail
     device="$(adb devices | awk 'NR > 1 && $2 == "device" {print $1; exit}')"
     if [[ -z "$device" ]]; then echo "No attached Android device." >&2; exit 1; fi
-    flutter run -d "$device"
+    flutter run -d "$device" --flavor "{{ flavor }}"
 
-# Build and update an attached Android device (debug by default).
-install mode="--debug": get
+# Build and update an attached Android device (debug dev by default).
+install mode="--debug" flavor="dev": get
     #!/usr/bin/env bash
     set -euo pipefail
     device="$(adb devices | awk 'NR > 1 && $2 == "device" {print $1; exit}')"
@@ -70,14 +73,14 @@ install mode="--debug": get
     case "{{ mode }}" in
       --debug) variant=debug ;;
       --release) variant=release ;;
-      *) echo "usage: just install [--debug|--release]" >&2; exit 2 ;;
+      *) echo "usage: just install [--debug|--release] [dev|prod]" >&2; exit 2 ;;
     esac
-    flutter build apk "--$variant"
-    adb -s "$device" install -r "build/app/outputs/flutter-apk/app-$variant.apk"
+    flutter build apk "--$variant" --flavor "{{ flavor }}"
+    adb -s "$device" install -r "build/app/outputs/flutter-apk/app-{{ flavor }}-$variant.apk"
 
-# Build a release Android APK.
-build-android: setup
-    flutter build apk --release
+# Build a release Android APK (flavor: dev or prod).
+build-android flavor="dev": setup
+    flutter build apk --release --flavor "{{ flavor }}"
 
 # Build a release iOS app.
 build-ios: setup

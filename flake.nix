@@ -4,10 +4,19 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
+    git-hooks = {
+      url = "github:cachix/git-hooks.nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
-    { self, nixpkgs, flake-utils }:
+    {
+      self,
+      nixpkgs,
+      flake-utils,
+      git-hooks,
+    }:
     flake-utils.lib.eachDefaultSystem (
       system:
       let
@@ -22,8 +31,14 @@
         androidStudio = pkgs.androidStudioPackages.stable;
 
         androidPkgs = pkgs.androidenv.composeAndroidPackages {
-          platformVersions = [ "36" "35" ];
-          buildToolsVersions = [ "36.0.0" "35.0.0" ];
+          platformVersions = [
+            "36"
+            "35"
+          ];
+          buildToolsVersions = [
+            "36.0.0"
+            "35.0.0"
+          ];
           cmakeVersions = [ "3.22.1" ];
           includeEmulator = true;
           emulatorVersion = "35.3.11";
@@ -47,8 +62,33 @@
         androidSdk = androidPkgs.androidsdk;
         androidSdkRoot = "${androidSdk}/libexec/android-sdk";
 
+        preCommit = git-hooks.lib.${system}.run {
+          src = ./.;
+          hooks = {
+            actionlint.enable = true;
+            commitizen.enable = true;
+            nixfmt.enable = true;
+            ripsecrets.enable = true;
+            dart-format = {
+              enable = true;
+              # Without package_config.json, dart format assumes the newest language version and reformats every file.
+              entry = "${pkgs.dart}/bin/dart format --language-version=3.0 --output=none --set-exit-if-changed";
+            };
+            # Needs pub packages, so it runs on push and never in the Nix sandbox.
+            flutter-analyze = {
+              enable = true;
+              entry = "flutter analyze";
+              types = [ "dart" ];
+              pass_filenames = false;
+              stages = [ "pre-push" ];
+            };
+          };
+        };
+
       in
       {
+        checks.pre-commit = preCommit;
+
         devShells.default = pkgs.mkShell {
           packages = with pkgs; [
             jdk17
@@ -87,6 +127,7 @@
           ];
 
           shellHook = ''
+            ${preCommit.shellHook}
             export PATH="${androidSdkRoot}/platform-tools:${androidSdkRoot}/emulator:${androidSdkRoot}/cmdline-tools/latest/bin:$PATH"
             export ANDROID_USER_HOME="$HOME/.android-studio-nix"
             export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"

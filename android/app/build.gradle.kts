@@ -1,4 +1,5 @@
 import java.security.MessageDigest
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -6,6 +7,20 @@ plugins {
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val keyProperties =
+    Properties().apply {
+        val file = rootProject.file("key.properties")
+        if (file.exists()) file.inputStream().use { load(it) }
+    }
+
+fun uploadKey(property: String, variable: String): String? =
+    (System.getenv(variable) ?: keyProperties.getProperty(property))?.takeIf { it.isNotBlank() }
+
+val uploadStoreFile = uploadKey("storeFile", "ANDROID_KEYSTORE_PATH")
+val uploadStorePassword = uploadKey("storePassword", "ANDROID_KEYSTORE_PASSWORD")
+val uploadKeyAlias = uploadKey("keyAlias", "ANDROID_KEY_ALIAS")
+val uploadKeyPassword = uploadKey("keyPassword", "ANDROID_KEY_PASSWORD")
 
 android {
     namespace = "com.jgalabs.pacify"
@@ -22,7 +37,6 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.jgalabs.pacify"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -32,11 +46,34 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("upload") {
+            storeFile = uploadStoreFile?.let { file(it) }
+            storePassword = uploadStorePassword
+            keyAlias = uploadKeyAlias
+            keyPassword = uploadKeyPassword
+        }
+    }
+
+    flavorDimensions += "environment"
+    productFlavors {
+        create("dev") {
+            dimension = "environment"
+            applicationIdSuffix = ".dev"
+            manifestPlaceholders["appLabel"] = "Pacify Dev"
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        create("prod") {
+            dimension = "environment"
+            manifestPlaceholders["appLabel"] = "Pacify"
+            signingConfig = signingConfigs.getByName("upload")
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // A build type's signing config would override the one set by the flavor.
+            signingConfig = null
             // R8 fails on classes Spotify App Remote references but does not ship.
             isMinifyEnabled = false
             isShrinkResources = false
@@ -71,4 +108,15 @@ val verifySpotifyAppRemote by tasks.registering {
 
 tasks.named("preBuild") {
     dependsOn(verifySpotifyAppRemote)
+}
+
+// Not a preProdReleaseBuild dependency: Flutter's shared CMake tasks pull that into dev builds too.
+gradle.taskGraph.whenReady {
+    if (hasTask(":app:packageProdRelease") || hasTask(":app:packageProdReleaseBundle")) {
+        check(listOf(uploadStoreFile, uploadStorePassword, uploadKeyAlias, uploadKeyPassword).all { it != null }) {
+            "A prod release needs the upload key. Set storeFile, storePassword, keyAlias and keyPassword in " +
+                "android/key.properties, or ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and " +
+                "ANDROID_KEY_PASSWORD in the environment. See Release in DEVELOPMENT.md."
+        }
+    }
 }
