@@ -18,9 +18,6 @@ ThemeData pacifyTheme(Brightness brightness) {
       onSurfaceVariant: palette.softInk,
       error: palette.alert,
     ),
-    filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
-    ),
   );
 }
 
