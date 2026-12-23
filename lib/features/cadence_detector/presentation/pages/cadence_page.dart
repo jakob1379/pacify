@@ -139,17 +139,9 @@ class _Reading {
     };
     final isWeak = signal == 1;
     return _Reading(
-      mode: isWeak
-          ? RunnerMode.weak
-          : isSampling
-              ? RunnerMode.running
-              : RunnerMode.holding,
+      mode: isSampling ? RunnerMode.running : RunnerMode.holding,
       steps: steps,
-      headline: isWeak
-          ? 'Rough reading'
-          : isSampling
-              ? 'Measuring now'
-              : 'Holding this pace',
+      headline: isSampling ? 'Measuring now' : 'Holding this pace',
       detail: isSampling || isWeak ? detail : '$detail, next check soon',
       signal: signal,
       samples: state.timeSeriesData,
@@ -573,15 +565,7 @@ class _Readout extends StatelessWidget {
                     ),
             ),
           ),
-          SizedBox(
-            width: double.infinity,
-            height: 8,
-            child: reading.mode == RunnerMode.weak
-                ? CustomPaint(
-                    painter: _WeakRulePainter(color: palette.posterErrorInk),
-                  )
-                : null,
-          ),
+          const SizedBox(width: double.infinity, height: 8),
           Text(
             reading.caption,
             textScaler:
@@ -598,27 +582,6 @@ class _Readout extends StatelessWidget {
       ),
     );
   }
-}
-
-class _WeakRulePainter extends CustomPainter {
-  const _WeakRulePainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-    final y = size.height / 2;
-    for (var x = 0.0; x < size.width * 0.48; x += 20) {
-      canvas.drawLine(Offset(x, y), Offset(x + 12, y), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_WeakRulePainter old) => old.color != color;
 }
 
 class _Status extends StatelessWidget {
@@ -677,7 +640,7 @@ class _Status extends StatelessWidget {
             if (reading.signal > 0)
               SignalBars(
                 level: reading.signal,
-                isWeak: reading.mode == RunnerMode.weak,
+                isWeak: reading.signal == 1,
                 onPoster: isOnPoster,
               )
             else

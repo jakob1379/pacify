@@ -4,7 +4,6 @@ import 'dart:ui';
 enum RunnerMode {
   running,
   holding,
-  weak,
   loading,
   searching,
   stopped,
@@ -181,7 +180,6 @@ class RunnerGait {
     switch (mode) {
       case RunnerMode.running:
       case RunnerMode.holding:
-      case RunnerMode.weak:
         final effectiveBpm = bpm > 0 ? bpm : 168.0;
         final staticPhi = runBlend(effectiveBpm) > 0.4 ? 0.42 : 0.08;
         return _locomotionPose(

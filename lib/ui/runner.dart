@@ -53,8 +53,7 @@ class _RunnerStageState extends State<RunnerStage>
 
   double _targetBpmForMode(RunnerMode mode) => switch (mode) {
         RunnerMode.running ||
-        RunnerMode.holding ||
-        RunnerMode.weak =>
+        RunnerMode.holding =>
           widget.stepsPerMinute > 0 ? widget.stepsPerMinute : 168.0,
         RunnerMode.onboardingReady => 158.0,
         RunnerMode.onboardingConnecting => 170.0,
@@ -285,48 +284,19 @@ class _RunnerStagePainter extends CustomPainter {
     final figureOrigin = origin.translate(figureScale * pose.standOffset, 0);
     _paintShadow(canvas, figureOrigin, figureScale, pose);
 
-    final isWeak = mode == RunnerMode.weak;
     final mutedShoes = mode == RunnerMode.settingsDisconnected ||
         mode == RunnerMode.onboardingOffline;
 
-    if (isWeak) {
-      final jitter =
-          reducedMotion ? 0.048 : 0.036 + 0.018 * sin(2 * pi * idleTime * 2.1);
-      _paintFigure(
-        canvas,
-        figureOrigin + Offset(-figureScale * jitter, 0),
-        figureScale,
-        pose,
-        opacity: 0.26,
-      );
-      _paintFigure(
-        canvas,
-        figureOrigin + Offset(figureScale * jitter, 0),
-        figureScale,
-        pose,
-        opacity: 0.24,
-      );
-      _paintFigure(
-        canvas,
-        figureOrigin,
-        figureScale,
-        pose,
-        opacity: 0.78,
-      );
-    } else {
-      if (_isSampling &&
-          (mode == RunnerMode.running ||
-              mode == RunnerMode.onboardingConnecting)) {
-        _paintFootstrikeKineticMarks(canvas, figureOrigin, figureScale, pose);
-      }
-      _paintFigure(
-        canvas,
-        figureOrigin,
-        figureScale,
-        pose,
-        mutedShoes: mutedShoes,
-      );
+    if (mode == RunnerMode.running || mode == RunnerMode.onboardingConnecting) {
+      _paintFootstrikeKineticMarks(canvas, figureOrigin, figureScale, pose);
     }
+    _paintFigure(
+      canvas,
+      figureOrigin,
+      figureScale,
+      pose,
+      mutedShoes: mutedShoes,
+    );
 
     if (mode == RunnerMode.error || mode == RunnerMode.onboardingFailed) {
       _paintHaltBreak(canvas, figureOrigin, figureScale);
@@ -346,24 +316,6 @@ class _RunnerStagePainter extends CustomPainter {
   ) {
     final discRadius = s * 0.36;
     final discCenter = Offset(origin.dx + s * 0.02, origin.dy - s * 0.30);
-
-    if (mode == RunnerMode.weak) {
-      final splitPaint = Paint()..color = palette.posterAccent;
-      canvas.drawCircle(
-        discCenter + Offset(-s * 0.036, 0),
-        discRadius * 0.92,
-        splitPaint,
-      );
-      canvas.drawCircle(
-        discCenter + Offset(s * 0.036, 0),
-        discRadius * 0.92,
-        Paint()
-          ..color = palette.posterAccent
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3.0,
-      );
-      return;
-    }
 
     if (mode == RunnerMode.error || mode == RunnerMode.onboardingFailed) {
       final splitPaint = Paint()..color = palette.posterAccent;
@@ -425,8 +377,7 @@ class _RunnerStagePainter extends CustomPainter {
 
     final isBroken =
         mode == RunnerMode.error || mode == RunnerMode.onboardingFailed;
-    final isDashed = mode == RunnerMode.weak ||
-        mode == RunnerMode.searching ||
+    final isDashed = mode == RunnerMode.searching ||
         mode == RunnerMode.onboardingOffline ||
         mode == RunnerMode.settingsDisconnected;
 
@@ -674,21 +625,8 @@ class _RunnerStagePainter extends CustomPainter {
     Offset origin,
     double s,
     RunnerPose pose, {
-    double opacity = 1.0,
     bool mutedShoes = false,
   }) {
-    final needsLayer = opacity < 0.999;
-    if (needsLayer) {
-      canvas.saveLayer(
-        Rect.fromCenter(
-          center: origin - Offset(0, s * 0.46),
-          width: s * 1.5,
-          height: s * 1.4,
-        ),
-        Paint()..color = Color.fromRGBO(255, 255, 255, opacity),
-      );
-    }
-
     Offset pt(Offset p) => origin + p * s;
 
     final nearPaint = Paint()
@@ -777,10 +715,6 @@ class _RunnerStagePainter extends CustomPainter {
       Paint()..color = palette.runnerShirt,
       drawTrim: true,
     );
-
-    if (needsLayer) {
-      canvas.restore();
-    }
   }
 
   void _drawLegLimbAndShoe(
