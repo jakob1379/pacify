@@ -22,9 +22,18 @@ class PageHeader extends StatelessWidget {
           child: Semantics(
             header: true,
             namesRoute: true,
-            child: Text(
-              title,
-              style: gabarito(24, weight: 800, color: palette.ink),
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.35,
+              child: Text(
+                title,
+                style: pacifyText(
+                  20,
+                  weight: 800,
+                  width: 120,
+                  height: 1.1,
+                  color: palette.ink,
+                ),
+              ),
             ),
           ),
         ),

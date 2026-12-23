@@ -179,6 +179,7 @@ void main() {
     await tester.tap(find.text('Connect Spotify'));
     await tester.pump();
     expect(tester.takeException(), isNull);
+    expect(find.textContaining('port 8888'), findsOneWidget);
 
     await tester.ensureVisible(find.text('Continue without Spotify'));
     await tester.pump();
@@ -395,7 +396,8 @@ void main() {
     await tester.pumpWidget(
       MyApp(spotifyAuthService: _DisconnectedSpotifyAuthService()),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
 
     expect(find.byType(SpotifyOnboardingPage), findsOneWidget);
     expect(find.text('Music that keeps up with your feet'), findsOneWidget);
@@ -409,7 +411,8 @@ void main() {
     await tester.pumpWidget(
       MyApp(spotifyAuthService: _DisconnectedSpotifyAuthService()),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
 
     final skipButton = find.text('Continue without Spotify');
     await tester.ensureVisible(skipButton);
@@ -427,7 +430,8 @@ void main() {
     expect(find.text('Connect Spotify'), findsOneWidget);
 
     await tester.tap(find.text('Connect Spotify'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
 
     expect(find.byType(SettingsPage), findsNothing);
     expect(find.byType(SpotifyOnboardingPage), findsOneWidget);
@@ -640,7 +644,8 @@ void main() {
           );
           await tester.ensureVisible(find.text('Disconnect Spotify'));
           await tester.tap(find.text('Disconnect Spotify'));
-          await tester.pumpAndSettle();
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
           expect(
             tester.getSemantics(find.text('Disconnect Spotify?')),
             containsSemantics(namesRoute: true),
@@ -649,7 +654,8 @@ void main() {
           await tester.ensureVisible(find.text('Stay connected'));
           await tester.pump();
           await tester.tap(find.text('Stay connected'));
-          await tester.pumpAndSettle();
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
         }
       }
     } finally {

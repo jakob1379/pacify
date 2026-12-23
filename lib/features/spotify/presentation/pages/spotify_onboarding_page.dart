@@ -2,8 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:pacify/features/spotify/data/services/spotify_auth_service.dart';
-import 'package:pacify/ui/feet.dart';
-import 'package:pacify/ui/lace.dart';
+import 'package:pacify/ui/controls.dart';
+import 'package:pacify/ui/gait.dart';
+import 'package:pacify/ui/headline_poster.dart';
 import 'package:pacify/ui/pacify_theme.dart';
 
 const spotifyConnectionTimeout = Duration(minutes: 6);
@@ -155,31 +156,49 @@ class _SpotifyOnboardingPageState extends State<SpotifyOnboardingPage>
     return Scaffold(
       body: LayoutBuilder(
         builder: (context, constraints) {
-          final isWide = constraints.maxWidth > constraints.maxHeight;
+          final isWide = constraints.maxWidth > constraints.maxHeight &&
+              constraints.maxWidth >= 560;
+          final isCompact = constraints.maxHeight < 640;
           final pinsActions = MediaQuery.textScalerOf(context).scale(10) < 14;
-          final field = _Field(isConnecting: _isConnecting);
-          if (isWide && pinsActions) {
+          final poster = HeadlinePoster(
+            mode: _isConnecting
+                ? RunnerMode.onboardingConnecting
+                : _hasInternet == false
+                    ? RunnerMode.onboardingOffline
+                    : _error != null
+                        ? RunnerMode.onboardingFailed
+                        : RunnerMode.onboardingReady,
+            bar: const _Wordmark(),
+            headline: 'Music that keeps up with your feet',
+            isWide: isWide,
+            isCompact: isCompact,
+          );
+          if (isWide) {
             return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Expanded(
-                  child: SafeArea(
-                    right: false,
-                    child: SingleChildScrollView(child: _Story()),
-                  ),
-                ),
+                Expanded(flex: 11, child: poster),
                 Expanded(
-                  child: CustomScrollView(
-                    slivers: [
-                      SliverFillRemaining(
-                        hasScrollBody: false,
-                        child: Column(
-                          children: [
-                            Expanded(child: field),
-                            SafeArea(top: false, left: false, child: actions),
-                          ],
-                        ),
-                      ),
-                    ],
+                  flex: 13,
+                  child: SafeArea(
+                    left: false,
+                    child: pinsActions
+                        ? Column(
+                            children: [
+                              const Expanded(
+                                child: SingleChildScrollView(child: _Story()),
+                              ),
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight: constraints.maxHeight * 0.75,
+                                ),
+                                child: SingleChildScrollView(child: actions),
+                              ),
+                            ],
+                          )
+                        : SingleChildScrollView(
+                            child: Column(children: [const _Story(), actions]),
+                          ),
                   ),
                 ),
               ],
@@ -192,9 +211,10 @@ class _SpotifyOnboardingPageState extends State<SpotifyOnboardingPage>
                   child: Column(
                     children: [
                       SizedBox(
-                        height: constraints.maxHeight *
-                            (constraints.maxHeight < 700 ? 0.24 : 0.32),
-                        child: field,
+                        height:
+                            (constraints.maxHeight * (isCompact ? 0.34 : 0.43))
+                                .clamp(186, 400),
+                        child: poster,
                       ),
                       const _Story(),
                       if (!pinsActions) SafeArea(top: false, child: actions),
@@ -211,28 +231,23 @@ class _SpotifyOnboardingPageState extends State<SpotifyOnboardingPage>
   }
 }
 
-class _Field extends StatelessWidget {
-  const _Field({required this.isConnecting});
-
-  final bool isConnecting;
+class _Wordmark extends StatelessWidget {
+  const _Wordmark();
 
   @override
   Widget build(BuildContext context) {
-    final palette = PacifyPalette.of(context);
-    return ColoredBox(
-      color: palette.field,
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          child: ExcludeSemantics(
-            child: Feet(
-              sideways: true,
-              pose: isConnecting ? const FeetPose(rhythm: 1) : const FeetPose(),
-              stepsPerMinute: 110,
-              colors: FeetColors.field(palette),
-            ),
-          ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+      child: Text(
+        'Pacify',
+        textScaler:
+            MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.35),
+        style: pacifyText(
+          20,
+          weight: 800,
+          width: 122,
+          height: 1.1,
+          color: PacifyPalette.of(context).posterInk,
         ),
       ),
     );
@@ -244,29 +259,18 @@ class _Story extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = PacifyPalette.of(context);
-    final body = gabarito(18, height: 1.35, color: palette.softInk);
+    final body = pacifyText(
+      16.5,
+      weight: 470,
+      width: 96,
+      height: 1.42,
+      color: PacifyPalette.of(context).ink,
+    );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            header: true,
-            child: MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1.4,
-              child: Text(
-                'Music that keeps up with your feet',
-                style: gabarito(
-                  MediaQuery.sizeOf(context).width < 360 ? 32 : 40,
-                  weight: 800,
-                  height: 1,
-                  color: palette.ink,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
           Text(
             'Pacify senses your steps through your phone and measures your '
             'pace, even in the background while you focus on the run.',
@@ -278,12 +282,11 @@ class _Story extends StatelessWidget {
             'cadence.',
             style: body,
           ),
-          const SizedBox(height: 12),
-          Text(
+          const SizedBox(height: 14),
+          const PasswordNote(
             'Your password stays with Spotify. Pacify asks only to see and '
             'control playback. Pace-matched playback will need Spotify '
             'Premium.',
-            style: gabarito(15, height: 1.4, color: palette.softInk),
           ),
         ],
       ),
@@ -328,7 +331,7 @@ class _Actions extends StatelessWidget {
       ],
     ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -336,24 +339,24 @@ class _Actions extends StatelessWidget {
             notice,
             const SizedBox(height: 12),
           ],
-          LaceButton(
+          PacifyButton(
             label: isConnecting ? 'Connecting…' : 'Connect Spotify',
             semanticLabel: isConnecting
                 ? 'Connecting to Spotify'
                 : isOffline
                     ? 'Connect Spotify, unavailable while offline'
                     : null,
-            minHeight: 68,
-            textSize: 22,
+            icon: Icons.music_note_rounded,
+            loading: isConnecting,
             onPressed: onConnect,
           ),
           if (onSkip != null) ...[
             const SizedBox(height: 10),
-            LaceButton(
+            PacifyButton(
               label: 'Continue without Spotify',
-              tone: LaceTone.quiet,
-              minHeight: 56,
-              textSize: 18,
+              tone: ButtonTone.quiet,
+              minHeight: 52,
+              fontSize: 16,
               onPressed: isConnecting ? null : onSkip,
             ),
           ],
@@ -377,26 +380,33 @@ class _Notice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = PacifyPalette.of(context);
+    final ink = isProblem ? palette.alertInk : palette.ink;
     return Semantics(
       liveRegion: true,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Container(
+        decoration: BoxDecoration(
+          color: isProblem ? palette.alertBg : palette.quietBg,
+          border: Border(
+            left: BorderSide(
+              color: isProblem ? palette.terracotta : palette.green,
+              width: 4,
+            ),
+          ),
+        ),
+        padding: const EdgeInsets.all(12),
         child: Row(
           children: [
-            Icon(
-              icon,
-              size: 28,
-              color: isProblem ? palette.alert : palette.ink,
-            ),
+            Icon(icon, size: 24, color: ink),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
                 text,
-                style: gabarito(
-                  17,
-                  weight: 600,
-                  height: 1.25,
-                  color: palette.ink,
+                style: pacifyText(
+                  15,
+                  weight: 560,
+                  width: 96,
+                  height: 1.32,
+                  color: ink,
                 ),
               ),
             ),

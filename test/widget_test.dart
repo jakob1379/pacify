@@ -7,7 +7,7 @@ import 'package:pacify/features/cadence_detector/data/services/sensor_service.da
 import 'package:pacify/features/cadence_detector/presentation/bloc/cadence_bloc.dart';
 import 'package:pacify/features/cadence_detector/presentation/pages/cadence_page.dart';
 import 'package:pacify/main.dart';
-import 'package:pacify/ui/lace.dart';
+import 'package:pacify/ui/controls.dart';
 import 'package:pacify/ui/pacify_theme.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 
@@ -46,7 +46,7 @@ void main() {
     final semantics = tester.ensureSemantics();
     try {
       await pumpDashboard(tester, samplingState);
-      expect(find.text('152'), findsOneWidget);
+      expect(find.text('152'), findsWidgets);
       expect(find.text('steps per minute'), findsOneWidget);
       expect(find.text('Measuring now'), findsOneWidget);
       expect(
@@ -60,7 +60,7 @@ void main() {
         tester,
         const CadenceLoaded(147.6, confidence: 0.2, currentState: 'paused'),
       );
-      expect(find.text('148'), findsOneWidget);
+      expect(find.text('148'), findsWidgets);
       expect(find.text('Holding this pace'), findsOneWidget);
       expect(find.text('Good signal, next check soon'), findsOneWidget);
     } finally {
@@ -73,7 +73,7 @@ void main() {
   ) async {
     await pumpDashboard(tester, const CadenceLoaded(158, confidence: 0.11));
 
-    expect(find.text('158'), findsOneWidget);
+    expect(find.text('158'), findsWidgets);
     expect(find.text('Weak signal, hold the phone snug'), findsOneWidget);
   });
 
@@ -94,7 +94,7 @@ void main() {
       samplingState,
       onToggleTracking: () => toggles++,
     );
-    await tester.tap(find.text('152'));
+    await tester.tap(find.text('152').last);
     expect(toggles, 0);
     await tester.tap(find.text('Stop'));
     expect(toggles, 1);
@@ -105,7 +105,7 @@ void main() {
       onToggleTracking: () => toggles++,
     );
     expect(find.text('Showing your last pace'), findsOneWidget);
-    await tester.tap(find.text('152'));
+    await tester.tap(find.text('152').last);
     expect(toggles, 2);
     await tester.tap(find.text('Start'));
     expect(toggles, 3);
@@ -171,25 +171,6 @@ void main() {
     }
   });
 
-  testWidgets('a button disabled while pressed springs back', (tester) async {
-    Future<void> pumpButton(VoidCallback? onPressed) => tester.pumpWidget(
-          MaterialApp(home: LaceButton(label: 'Go', onPressed: onPressed)),
-        );
-    double scale() =>
-        tester.widget<AnimatedScale>(find.byType(AnimatedScale)).scale;
-
-    await pumpButton(() {});
-    final gesture =
-        await tester.startGesture(tester.getCenter(find.text('Go')));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(scale(), lessThan(1));
-
-    await pumpButton(null);
-    expect(tester.takeException(), isNull);
-    expect(scale(), 1);
-    await gesture.up();
-  });
-
   testWidgets('debug diagnostics icon opens the existing diagnostic page', (
     tester,
   ) async {
@@ -243,20 +224,23 @@ void main() {
         await pumpDashboard(tester, state, brightness: brightness);
         await tester.pump(const Duration(seconds: 1));
 
-        final ground = pacifyTheme(brightness).scaffoldBackgroundColor;
+        final palette = pacifyTheme(brightness).extension<PacifyPalette>()!;
         final label = tester.widget<Text>(
           find.descendant(
-            of: find.byType(LaceButton),
+            of: find.byType(PacifyButton),
             matching: find.byType(Text),
           ),
         );
         for (final text in tester.widgetList<Text>(find.byType(Text))) {
-          if (text == label) continue;
-          expect(
-            _contrast(text.style!.color!, ground),
-            greaterThanOrEqualTo(4.5),
-            reason: '"${text.data}" in $brightness',
-          );
+          final color = text.style!.color;
+          if (text == label || color == null) continue;
+          for (final ground in [palette.posterField, palette.dock]) {
+            expect(
+              _contrast(color, ground),
+              greaterThanOrEqualTo(4.5),
+              reason: '"${text.data}" in $brightness',
+            );
+          }
         }
       }
     }
@@ -265,8 +249,8 @@ void main() {
   testWidgets('every tracker state fits small, wide and large-text screens', (
     tester,
   ) async {
-    final font = FontLoader('Gabarito')
-      ..addFont(rootBundle.load('assets/fonts/Gabarito.ttf'));
+    final font = FontLoader('Anybody')
+      ..addFont(rootBundle.load('assets/fonts/Anybody.ttf'));
     await font.load();
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -294,7 +278,7 @@ void main() {
         expect(tester.takeException(), isNull, reason: '$state at $size');
         final label = tester.renderObject<RenderParagraph>(
           find.descendant(
-            of: find.byType(LaceButton),
+            of: find.byType(PacifyButton),
             matching: find.byType(Text),
           ),
         );

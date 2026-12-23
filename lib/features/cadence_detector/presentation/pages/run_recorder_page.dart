@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:pacify/features/cadence_detector/data/services/run_recorder.dart';
-import 'package:pacify/ui/lace.dart';
+import 'package:pacify/ui/controls.dart';
 import 'package:pacify/ui/pacify_theme.dart';
 import 'package:pacify/ui/page_header.dart';
 import 'package:share_plus/share_plus.dart';
@@ -83,9 +83,10 @@ class _RunRecorderPageState extends State<RunRecorderPage> {
         maxScaleFactor: 1.4,
         child: Text(
           text,
-          style: gabarito(
+          style: pacifyText(
             size,
-            weight: 800,
+            weight: 860,
+            width: 82,
             height: 1.05,
             color: PacifyPalette.of(context).ink,
           ),
@@ -108,10 +109,12 @@ class _RunRecorderPageState extends State<RunRecorderPage> {
                   child: Text(
                     '${elapsed.inMinutes}:$seconds',
                     textScaler: TextScaler.noScaling,
-                    style: gabarito(
+                    style: pacifyText(
                       160,
-                      weight: 900,
+                      weight: 880,
+                      width: 84,
                       height: 0.86,
+                      tabular: true,
                       color: palette.ink,
                     ),
                   ),
@@ -123,19 +126,19 @@ class _RunRecorderPageState extends State<RunRecorderPage> {
               Text(
                 'You can lock the phone. '
                 'Keep it in the same place for the whole recording.',
-                style: gabarito(18, color: palette.softInk),
+                style: pacifyText(18, color: palette.mutedInk),
               ),
             ],
           ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-          child: LaceButton(
+          child: PacifyButton(
             label: 'Stop recording',
             icon: Icons.stop_rounded,
-            tone: LaceTone.stop,
+            tone: ButtonTone.stop,
             minHeight: 84,
-            textSize: 26,
+            fontSize: 26,
             onPressed: widget.recorder.stopRecording,
           ),
         ),
@@ -156,12 +159,12 @@ class _RunRecorderPageState extends State<RunRecorderPage> {
       if (failure != null) ...[
         Row(
           children: [
-            Icon(Icons.error_rounded, size: 28, color: palette.alert),
+            Icon(Icons.error_rounded, size: 28, color: palette.terracotta),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
                 failure,
-                style: gabarito(
+                style: pacifyText(
                   17,
                   weight: 600,
                   height: 1.25,
@@ -182,28 +185,30 @@ class _RunRecorderPageState extends State<RunRecorderPage> {
           for (final placement in _placements)
             ChoiceChip(
               label: Text(placement),
-              labelStyle: gabarito(
+              labelStyle: pacifyText(
                 18,
                 weight: 600,
-                color: _placement == placement ? palette.onGo : palette.ink,
+                color: _placement == placement ? palette.onGreen : palette.ink,
               ),
               padding: const EdgeInsets.all(10),
-              shape: const StadiumBorder(),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
               side: BorderSide.none,
-              backgroundColor: palette.print,
-              selectedColor: palette.go,
-              checkmarkColor: palette.onGo,
+              backgroundColor: palette.quietBg,
+              selectedColor: palette.green,
+              checkmarkColor: palette.onGreen,
               selected: _placement == placement,
               onSelected: (_) => setState(() => _placement = placement),
             ),
         ],
       ),
       const SizedBox(height: 24),
-      LaceButton(
+      PacifyButton(
         label: 'Start recording',
         icon: Icons.fiber_manual_record,
         minHeight: 68,
-        textSize: 22,
+        fontSize: 22,
         onPressed: _placement == null ? null : _start,
       ),
       const SizedBox(height: 40),
@@ -213,7 +218,7 @@ class _RunRecorderPageState extends State<RunRecorderPage> {
           if (snapshot.hasError) {
             return Text(
               'Could not load saved recordings.',
-              style: gabarito(17, color: palette.ink),
+              style: pacifyText(17, color: palette.ink),
             );
           }
           final files = snapshot.data ?? const [];
@@ -225,10 +230,10 @@ class _RunRecorderPageState extends State<RunRecorderPage> {
               const SizedBox(height: 8),
               for (final file in files) _tile(file),
               const SizedBox(height: 16),
-              LaceButton(
+              PacifyButton(
                 label: 'Share all',
                 icon: Icons.share_rounded,
-                tone: LaceTone.quiet,
+                tone: ButtonTone.quiet,
                 onPressed: () => _share(files),
               ),
             ],
@@ -250,11 +255,11 @@ class _RunRecorderPageState extends State<RunRecorderPage> {
       contentPadding: EdgeInsets.zero,
       title: Text(
         placement.replaceAll('-', ' '),
-        style: gabarito(18, weight: 600, color: palette.ink),
+        style: pacifyText(18, weight: 600, color: palette.ink),
       ),
       subtitle: Text(
         '$date ${time.replaceAll('-', ':')}, $megabytes MB',
-        style: gabarito(15, color: palette.softInk),
+        style: pacifyText(15, color: palette.mutedInk),
       ),
       trailing: IconButton(
         tooltip: 'Share recording',

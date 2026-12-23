@@ -54,9 +54,9 @@ flutter:
     - assets/images/
 
   fonts:
-    - family: Gabarito
+    - family: Anybody
       fonts:
-        - asset: assets/fonts/Gabarito.ttf
+        - asset: assets/fonts/Anybody.ttf
 
 # Flutter Native Splash Configuration
 flutter_native_splash:
