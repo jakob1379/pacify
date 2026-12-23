@@ -436,10 +436,6 @@ Undo a bad release with a PR titled `fix: ...`. `Revert "..."` releases nothing.
    | `com.jgalabs.pacify`     | App signing key: Play Console, App integrity, Play App Signing |
    | `com.jgalabs.pacify`     | Upload key, for prod builds installed without Play             |
 
-8. In the [`sane main` ruleset](https://github.com/jakob1379/pacify/rules/25788804),
-   add `pr-title`, `android` and `hooks` to the required status checks. Until then,
-   a failing one does not block a merge.
-
 New personal developer accounts also need
 [12 testers in a closed test for 14 days](https://support.google.com/googleplay/android-developer/answer/14151465)
 before production.
