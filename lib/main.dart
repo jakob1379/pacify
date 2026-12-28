@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:pacify/features/cadence_detector/data/services/foreground_service.dart';
+import 'package:pacify/features/cadence_detector/presentation/pages/background_onboarding_page.dart';
 import 'package:pacify/features/cadence_detector/presentation/pages/cadence_page.dart';
 import 'package:pacify/features/settings/presentation/pages/settings_page.dart';
 import 'package:pacify/features/spotify/data/services/spotify_auth_service.dart';
@@ -13,9 +14,14 @@ void main() {
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key, this.spotifyAuthService});
+  const MyApp({
+    super.key,
+    this.spotifyAuthService,
+    this.trackingService = const TrackingServiceController(),
+  });
 
   final SpotifyConnection? spotifyAuthService;
+  final TrackingServiceController trackingService;
 
   @override
   Widget build(BuildContext context) {
@@ -25,25 +31,30 @@ class MyApp extends StatelessWidget {
       themeMode: ThemeMode.system,
       theme: pacifyTheme(Brightness.light),
       darkTheme: pacifyTheme(Brightness.dark),
-      home: _SpotifyGate(authService: spotifyAuthService),
+      home: _OnboardingGate(
+        authService: spotifyAuthService,
+        trackingService: trackingService,
+      ),
     );
   }
 }
 
-class _SpotifyGate extends StatefulWidget {
-  const _SpotifyGate({this.authService});
+class _OnboardingGate extends StatefulWidget {
+  const _OnboardingGate({this.authService, required this.trackingService});
 
   final SpotifyConnection? authService;
+  final TrackingServiceController trackingService;
 
   @override
-  State<_SpotifyGate> createState() => _SpotifyGateState();
+  State<_OnboardingGate> createState() => _OnboardingGateState();
 }
 
-class _SpotifyGateState extends State<_SpotifyGate> {
+class _OnboardingGateState extends State<_OnboardingGate> {
   late final SpotifyConnection _authService =
       widget.authService ?? SpotifyAuthService();
   bool? _isConnected;
   bool _skippedOnboarding = false;
+  bool _asksForBackgroundUse = false;
 
   @override
   void initState() {
@@ -58,8 +69,13 @@ class _SpotifyGateState extends State<_SpotifyGate> {
     } catch (_) {
       // A storage failure should not prevent the user from retrying sign-in.
     }
+    final canRunInBackground =
+        await widget.trackingService.canRunInBackground();
     if (mounted) {
-      setState(() => _isConnected = isConnected);
+      setState(() {
+        _isConnected = isConnected;
+        _asksForBackgroundUse = !canRunInBackground;
+      });
     }
   }
 
@@ -100,6 +116,14 @@ class _SpotifyGateState extends State<_SpotifyGate> {
       return const _AppLoadingView();
     }
     if (_isConnected! || _skippedOnboarding) {
+      if (_asksForBackgroundUse) {
+        return BackgroundOnboardingPage(
+          allow: widget.trackingService.requestBackgroundUse,
+          onDone: () {
+            if (mounted) setState(() => _asksForBackgroundUse = false);
+          },
+        );
+      }
       return CadencePage(onOpenSettings: _openSettings);
     }
     return SpotifyOnboardingPage(

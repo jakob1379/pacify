@@ -81,6 +81,22 @@ class TrackingServiceController {
     FlutterForegroundTask.removeTaskDataCallback(callback);
   }
 
+  Future<bool> canRunInBackground() async {
+    try {
+      return await FlutterForegroundTask.isIgnoringBatteryOptimizations;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<void> requestBackgroundUse() async {
+    try {
+      await FlutterForegroundTask.requestIgnoreBatteryOptimization();
+    } catch (_) {
+      // Some phones have no such dialog; tracking still works without it.
+    }
+  }
+
   Future<bool> hasPendingStop() async {
     try {
       return await FlutterForegroundTask.getData<bool>(

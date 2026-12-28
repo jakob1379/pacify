@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pacify/features/cadence_detector/data/services/foreground_service.dart';
+import 'package:pacify/features/cadence_detector/presentation/pages/background_onboarding_page.dart';
 import 'package:pacify/features/cadence_detector/presentation/pages/cadence_page.dart';
 import 'package:pacify/features/settings/presentation/pages/settings_page.dart';
 import 'package:pacify/features/spotify/data/services/spotify_auth_service.dart';
@@ -437,6 +439,46 @@ void main() {
     expect(find.byType(SpotifyOnboardingPage), findsOneWidget);
   });
 
+  testWidgets('onboarding asks to run in the background after Spotify', (
+    tester,
+  ) async {
+    final trackingService = _RestrictedTrackingService();
+    await tester.pumpWidget(
+      MyApp(
+        spotifyAuthService: _DisconnectedSpotifyAuthService(),
+        trackingService: trackingService,
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Continue without Spotify'));
+    await tester.pump();
+
+    expect(find.byType(CadencePage), findsNothing);
+    expect(trackingService.requests, 0);
+
+    await tester.tap(find.text('Allow background use'));
+    await tester.pump();
+
+    expect(trackingService.requests, 1);
+    expect(find.byType(CadencePage), findsOneWidget);
+  });
+
+  testWidgets('connected users can decline background use', (tester) async {
+    final trackingService = _RestrictedTrackingService();
+    await tester.pumpWidget(
+      MyApp(
+        spotifyAuthService: _ConnectedSpotifyAuthService(),
+        trackingService: trackingService,
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Not now'));
+    await tester.pump();
+
+    expect(trackingService.requests, 0);
+    expect(find.byType(CadencePage), findsOneWidget);
+  });
+
   testWidgets('offline users can continue without Spotify', (tester) async {
     var skipped = false;
     await tester.pumpWidget(
@@ -699,6 +741,52 @@ void main() {
       }
     }
   });
+
+  testWidgets(
+      'background step supports light, dark, narrow, and landscape layouts', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.view.devicePixelRatio = 1;
+
+    for (final brightness in [Brightness.light, Brightness.dark]) {
+      for (final size in [const Size(320, 568), const Size(568, 320)]) {
+        tester.view.physicalSize = size;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(brightness: brightness),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
+            home: BackgroundOnboardingPage(
+              allow: () async {},
+              onDone: () {},
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.text('Track your whole run'), findsOneWidget);
+        expect(find.text('Allow background use'), findsOneWidget);
+        expect(find.text('Not now'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
+}
+
+class _RestrictedTrackingService extends TrackingServiceController {
+  int requests = 0;
+
+  @override
+  Future<bool> canRunInBackground() async => false;
+
+  @override
+  Future<void> requestBackgroundUse() async => requests++;
 }
 
 class _DisconnectedSpotifyAuthService implements SpotifyConnection {
