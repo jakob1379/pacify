@@ -37,7 +37,14 @@ void startTrackingNotificationCallback() {
 
 class _TrackingNotificationHandler extends TaskHandler {
   @override
-  Future<void> onStart(DateTime timestamp, TaskStarter starter) async {}
+  Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
+    if (starter != TaskStarter.system) return;
+    // Android restarts this service without the app after killing the process.
+    await FlutterForegroundTask.updateService(
+      notificationTitle: 'Pace tracking stopped',
+      notificationText: 'Android closed Pacify. Open it to start again.',
+    );
+  }
 
   @override
   void onRepeatEvent(DateTime timestamp) {}

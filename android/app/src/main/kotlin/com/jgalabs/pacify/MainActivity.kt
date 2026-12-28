@@ -1,5 +1,6 @@
 package com.jgalabs.pacify
 
+import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.spotify.android.appremote.api.ConnectionParams
@@ -19,6 +20,11 @@ class MainActivity : FlutterActivity() {
     private var connectionGeneration = 0
     private var spotifyClientId: String? = null
     private var spotifyRedirectUri: String? = null
+
+    // The tracking service keeps the process alive, so an engine that outlives this
+    // activity keeps recording when Android or the user closes the screen.
+    override fun provideFlutterEngine(context: Context): FlutterEngine =
+        sharedEngine ?: FlutterEngine(context.applicationContext).also { sharedEngine = it }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -219,5 +225,9 @@ class MainActivity : FlutterActivity() {
         } catch (_: RuntimeException) {
             // Teardown must not crash lifecycle callbacks or block logout.
         }
+    }
+
+    private companion object {
+        var sharedEngine: FlutterEngine? = null
     }
 }
