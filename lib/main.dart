@@ -105,6 +105,7 @@ class _OnboardingGateState extends State<_OnboardingGate> {
           isConnected: _isConnected == true,
           disconnectSpotify: _disconnect,
           connectSpotify: _openSpotifyOnboarding,
+          trackingService: widget.trackingService,
         ),
       ),
     );

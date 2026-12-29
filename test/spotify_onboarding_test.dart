@@ -482,6 +482,62 @@ void main() {
     expect(find.byType(CadencePage), findsOneWidget);
   });
 
+  Future<void> openSettings(
+    WidgetTester tester,
+    TrackingServiceController trackingService,
+  ) async {
+    await tester.pumpWidget(
+      MyApp(
+        spotifyAuthService: _ConnectedSpotifyAuthService(),
+        trackingService: trackingService,
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Not now'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Open settings'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+
+  testWidgets('settings can turn off battery optimization', (tester) async {
+    final trackingService = _RestrictedTrackingService();
+    await openSettings(tester, trackingService);
+    expect(find.textContaining('Battery optimization is on'), findsOneWidget);
+
+    await tester.tap(find.text('Allow background use'));
+    await tester.pump();
+    expect(trackingService.requests, 1);
+    expect(find.textContaining('Battery optimization is on'), findsOneWidget);
+    expect(find.textContaining('is still on'), findsOneWidget);
+
+    trackingService.grantsRequests = true;
+    await tester.tap(find.text('Allow background use'));
+    await tester.pump();
+    expect(
+      find.text('Battery optimization is off for Pacify.'),
+      findsOneWidget,
+    );
+    expect(find.text('Allow background use'), findsNothing);
+  });
+
+  testWidgets('settings notices a battery change made outside the app', (
+    tester,
+  ) async {
+    final trackingService = _RestrictedTrackingService();
+    await openSettings(tester, trackingService);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    trackingService.allowed = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+
+    expect(
+      find.text('Battery optimization is off for Pacify.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('offline users can continue without Spotify', (tester) async {
     var skipped = false;
     await tester.pumpWidget(
@@ -672,13 +728,17 @@ void main() {
                 ).copyWith(textScaler: const TextScaler.linear(2)),
                 child: child!,
               ),
-              home: SettingsPage(disconnectSpotify: () async {}),
+              home: SettingsPage(
+                disconnectSpotify: () async {},
+                trackingService: _RestrictedTrackingService(),
+              ),
             ),
           );
           await tester.pump();
 
           expect(find.text('Settings'), findsOneWidget);
           expect(find.text('Disconnect Spotify'), findsOneWidget);
+          expect(find.text('Allow background use'), findsOneWidget);
           expect(
             tester.getSemantics(find.text('Settings')),
             containsSemantics(
@@ -784,12 +844,17 @@ void main() {
 
 class _RestrictedTrackingService extends TrackingServiceController {
   int requests = 0;
+  bool allowed = false;
+  bool grantsRequests = false;
 
   @override
-  Future<bool> canRunInBackground() async => false;
+  Future<bool> canRunInBackground() async => allowed;
 
   @override
-  Future<void> requestBackgroundUse() async => requests++;
+  Future<void> requestBackgroundUse() async {
+    requests++;
+    allowed = grantsRequests;
+  }
 }
 
 class _DisconnectedSpotifyAuthService implements SpotifyConnection {
