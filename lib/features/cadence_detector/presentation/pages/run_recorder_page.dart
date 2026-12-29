@@ -9,9 +9,10 @@ import 'package:share_plus/share_plus.dart';
 
 const _placements = [
   'Hand',
+  'Chest pocket',
   'Front pocket',
   'Back pocket',
-  'Armband',
+  'Bicep armband',
   'Waist belt',
 ];
 

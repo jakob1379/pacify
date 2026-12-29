@@ -74,7 +74,7 @@ class _OnboardingGateState extends State<_OnboardingGate> {
     if (mounted) {
       setState(() {
         _isConnected = isConnected;
-        _asksForBackgroundUse = !canRunInBackground;
+        _asksForBackgroundUse = canRunInBackground == false;
       });
     }
   }
@@ -105,6 +105,7 @@ class _OnboardingGateState extends State<_OnboardingGate> {
           isConnected: _isConnected == true,
           disconnectSpotify: _disconnect,
           connectSpotify: _openSpotifyOnboarding,
+          trackingService: widget.trackingService,
         ),
       ),
     );

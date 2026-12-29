@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:pacify/features/cadence_detector/data/services/foreground_service.dart';
 import 'package:pacify/ui/controls.dart';
 import 'package:pacify/ui/gait.dart';
 import 'package:pacify/ui/headline_poster.dart';
@@ -16,11 +17,13 @@ class SettingsPage extends StatefulWidget {
     required this.disconnectSpotify,
     this.isConnected = true,
     this.connectSpotify,
+    this.trackingService = const TrackingServiceController(),
   });
 
   final AsyncCallback disconnectSpotify;
   final bool isConnected;
   final VoidCallback? connectSpotify;
+  final TrackingServiceController trackingService;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -28,7 +31,46 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
+  late final AppLifecycleListener _lifecycleListener;
   bool _isDisconnecting = false;
+  bool? _canRunInBackground;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycleListener = AppLifecycleListener(onResume: _checkBackgroundUse);
+    _checkBackgroundUse();
+  }
+
+  @override
+  void dispose() {
+    _lifecycleListener.dispose();
+    super.dispose();
+  }
+
+  Future<void> _checkBackgroundUse() async {
+    final canRunInBackground =
+        await widget.trackingService.canRunInBackground();
+    if (!mounted) return;
+    if (_canRunInBackground == false && canRunInBackground == true) {
+      _messengerKey.currentState?.clearSnackBars();
+    }
+    setState(() => _canRunInBackground = canRunInBackground);
+  }
+
+  Future<void> _allowBackgroundUse() async {
+    await widget.trackingService.requestBackgroundUse();
+    await _checkBackgroundUse();
+    if (!mounted || _canRunInBackground != false) return;
+    _messengerKey.currentState?.showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Battery optimization is still on. You can change it in the '
+          'battery settings of your phone.',
+        ),
+      ),
+    );
+  }
 
   Future<void> _confirmDisconnect() async {
     final shouldDisconnect = await showDialog<bool>(
@@ -94,6 +136,13 @@ class _SettingsPageState extends State<SettingsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_canRunInBackground case final canRunInBackground?) ...[
+            _BatteryStatus(
+              canRunInBackground: canRunInBackground,
+              allow: _allowBackgroundUse,
+            ),
+            const SizedBox(height: 28),
+          ],
           Text(
             isConnected
                 ? 'Pacify can see and control playback. It will choose music '
@@ -189,6 +238,53 @@ class _SettingsPageState extends State<SettingsPage> {
           },
         ),
       ),
+    );
+  }
+}
+
+class _BatteryStatus extends StatelessWidget {
+  const _BatteryStatus({required this.canRunInBackground, required this.allow});
+
+  final bool canRunInBackground;
+  final VoidCallback allow;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = PacifyPalette.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(
+              canRunInBackground
+                  ? Icons.check_circle_rounded
+                  : Icons.error_rounded,
+              size: 28,
+              color: canRunInBackground ? palette.green : palette.terracotta,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                canRunInBackground
+                    ? 'Battery optimization is off for Pacify.'
+                    : 'Battery optimization is on. Your phone can close '
+                        'Pacify during a run.',
+                style: pacifyText(
+                  17,
+                  weight: 600,
+                  height: 1.25,
+                  color: palette.ink,
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (!canRunInBackground) ...[
+          const SizedBox(height: 16),
+          PacifyButton(label: 'Allow background use', onPressed: allow),
+        ],
+      ],
     );
   }
 }
