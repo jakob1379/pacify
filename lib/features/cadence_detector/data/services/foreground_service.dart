@@ -37,7 +37,14 @@ void startTrackingNotificationCallback() {
 
 class _TrackingNotificationHandler extends TaskHandler {
   @override
-  Future<void> onStart(DateTime timestamp, TaskStarter starter) async {}
+  Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
+    if (starter != TaskStarter.system) return;
+    // Android restarts this service without the app after killing the process.
+    await FlutterForegroundTask.updateService(
+      notificationTitle: 'Pace tracking stopped',
+      notificationText: 'Android closed Pacify. Open it to start again.',
+    );
+  }
 
   @override
   void onRepeatEvent(DateTime timestamp) {}
@@ -72,6 +79,22 @@ class TrackingServiceController {
 
   void removeStopTrackingCallback(void Function(Object data) callback) {
     FlutterForegroundTask.removeTaskDataCallback(callback);
+  }
+
+  Future<bool> canRunInBackground() async {
+    try {
+      return await FlutterForegroundTask.isIgnoringBatteryOptimizations;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<void> requestBackgroundUse() async {
+    try {
+      await FlutterForegroundTask.requestIgnoreBatteryOptimization();
+    } catch (_) {
+      // Some phones have no such dialog; tracking still works without it.
+    }
   }
 
   Future<bool> hasPendingStop() async {

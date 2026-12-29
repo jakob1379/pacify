@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,9 +9,10 @@ import 'package:pacify/features/cadence_detector/data/services/sensor_service.da
 import 'package:pacify/features/cadence_detector/presentation/bloc/cadence_bloc.dart';
 import 'package:pacify/features/cadence_detector/presentation/pages/cadence_debug_page.dart';
 import 'package:pacify/features/cadence_detector/presentation/pages/run_recorder_page.dart';
-import 'package:pacify/ui/feet.dart';
-import 'package:pacify/ui/lace.dart';
+import 'package:pacify/ui/controls.dart';
+import 'package:pacify/ui/gait.dart';
 import 'package:pacify/ui/pacify_theme.dart';
+import 'package:pacify/ui/runner.dart';
 
 class CadencePage extends StatelessWidget {
   const CadencePage({super.key, this.onOpenSettings, this.bloc});
@@ -69,21 +72,24 @@ class _CadencePageContent extends StatelessWidget {
 
 class _Reading {
   const _Reading({
-    required this.pose,
+    required this.mode,
     required this.headline,
     required this.detail,
     this.steps,
     this.words = '',
+    this.caption = 'steps per minute',
     this.signal = 0,
     this.isRunning = true,
     this.action = 'Stop',
+    this.samples = const [],
   });
 
   factory _Reading.of(CadenceState state) {
     if (state is CadenceError) {
       return _Reading(
-        pose: FeetPose.failed,
-        words: 'Not\ntracking',
+        mode: RunnerMode.error,
+        words: 'Not tracking',
+        caption: '',
         headline: 'Tracking could not start',
         detail: state.message,
         isRunning: false,
@@ -92,8 +98,9 @@ class _Reading {
     }
     if (state is! CadenceLoaded) {
       return const _Reading(
-        pose: FeetPose.loading,
-        words: 'Start\nrunning',
+        mode: RunnerMode.loading,
+        words: 'Start moving',
+        caption: 'finding your cadence',
         headline: 'Listening for your steps',
         detail: 'The first reading takes about 5 seconds',
       );
@@ -102,22 +109,26 @@ class _Reading {
     final steps = state.hasReliableCadence ? state.bpm.round() : null;
     if (state.currentState == 'stopped') {
       return _Reading(
-        pose: FeetPose.stopped,
+        mode: RunnerMode.stopped,
         steps: steps,
-        words: 'Ready',
+        words: 'Ready to run',
+        caption: steps == null ? 'tracking is off' : 'steps per minute',
         headline: 'Stopped',
         detail:
             steps == null ? 'Press start, then run' : 'Showing your last pace',
         isRunning: false,
         action: 'Start',
+        samples: state.timeSeriesData,
       );
     }
     if (steps == null) {
-      return const _Reading(
-        pose: FeetPose.searching,
-        words: 'Keep\ngoing',
+      return _Reading(
+        mode: RunnerMode.searching,
+        words: 'Keep moving',
+        caption: '',
         headline: 'No steady pace yet',
         detail: 'Keep your rhythm and hold the phone snug',
+        samples: state.timeSeriesData,
       );
     }
     final isSampling = state.currentState == 'sampling';
@@ -126,23 +137,27 @@ class _Reading {
       < 0.28 => (3, 'Good signal'),
       _ => (4, 'Strong signal'),
     };
+    final isWeak = signal == 1;
     return _Reading(
-      pose: isSampling ? FeetPose.measuring : FeetPose.holding,
+      mode: isSampling ? RunnerMode.running : RunnerMode.holding,
       steps: steps,
       headline: isSampling ? 'Measuring now' : 'Holding this pace',
-      detail: isSampling || signal == 1 ? detail : '$detail, next check soon',
+      detail: isSampling || isWeak ? detail : '$detail, next check soon',
       signal: signal,
+      samples: state.timeSeriesData,
     );
   }
 
-  final FeetPose pose;
+  final RunnerMode mode;
   final int? steps;
   final String words;
+  final String caption;
   final String headline;
   final String detail;
   final int signal;
   final bool isRunning;
   final String action;
+  final List<double> samples;
 }
 
 class CadenceDashboard extends StatelessWidget {
@@ -164,94 +179,231 @@ class CadenceDashboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = PacifyPalette.of(context);
     final reading = _Reading.of(state);
+    final onStart = reading.isRunning ? null : _toggle;
+    final isBigText = MediaQuery.textScalerOf(context).scale(10) >= 14.5;
+
     return Scaffold(
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final feet = _FeetButton(
-              reading: reading,
-              onStart: reading.isRunning ? null : _toggle,
-            );
-            final bar = _TopBar(onOpenSettings: onOpenSettings);
-            final status = _Status(reading: reading);
-            final isWide = constraints.maxWidth > constraints.maxHeight;
-            final control = MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1.4,
-              child: LaceButton(
-                label: reading.action,
-                semanticLabel: switch (reading.action) {
-                  'Try again' => 'Try to start tracking again',
-                  final action => '$action tracking',
-                },
-                icon: reading.isRunning
+      backgroundColor: palette.posterField,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth > constraints.maxHeight;
+          final isCompact = isBigText || constraints.maxHeight < 640;
+          final scrolls = isBigText || constraints.maxHeight < 440;
+          final bar = _TopBar(onOpenSettings: onOpenSettings);
+          final control = PacifyButton(
+            label: reading.action,
+            semanticLabel: switch (reading.action) {
+              'Try again' => 'Try to start tracking again',
+              final action => '$action tracking',
+            },
+            icon: reading.mode == RunnerMode.error
+                ? Icons.refresh_rounded
+                : reading.isRunning
                     ? Icons.stop_rounded
                     : Icons.play_arrow_rounded,
-                tone: reading.isRunning ? LaceTone.stop : LaceTone.go,
-                minHeight:
-                    (constraints.maxHeight * (isWide ? 0.32 : 0.125)).clamp(
-                  84,
-                  120,
-                ),
-                textSize: 36,
-                onPressed: _toggle,
-              ),
-            );
+            tone: reading.isRunning ? ButtonTone.stop : ButtonTone.start,
+            minHeight: isCompact ? 56 : 68,
+            fontSize: isCompact ? 20 : 24,
+            widthAxis: 124,
+            onPressed: _toggle,
+          );
 
-            if (isWide) {
-              return Row(
-                children: [
-                  Expanded(child: feet),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        Expanded(
-                          child: SingleChildScrollView(
-                            child: Column(children: [bar, status]),
+          if (isWide) {
+            return _Poster(
+              reading: reading,
+              onStart: onStart,
+              horizontalAnchor: 0.74,
+              groundRatio: 0.90,
+              scaleFactor: 0.86,
+              maxWidthScale: 0.56,
+              child: SafeArea(
+                child: Column(
+                  children: [
+                    bar,
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.topLeft,
+                        child: SizedBox(
+                          width: (constraints.maxWidth * 0.5).clamp(260, 440),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 0, 12, 12),
+                            child: Column(
+                              children: [
+                                Expanded(
+                                  child: CustomScrollView(
+                                    slivers: [
+                                      SliverFillRemaining(
+                                        hasScrollBody: false,
+                                        child: Column(
+                                          children: [
+                                            _Readout(
+                                              reading: reading,
+                                              onStart: onStart,
+                                              height:
+                                                  (constraints.maxHeight * 0.3)
+                                                      .clamp(80, 126),
+                                              isCompact: true,
+                                            ),
+                                            const Spacer(),
+                                            _Status(
+                                              reading: reading,
+                                              isCompact: true,
+                                              isOnPoster: true,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                control,
+                              ],
+                            ),
                           ),
                         ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                          child: control,
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                ],
-              );
-            }
-            return Column(
-              children: [
-                Expanded(
-                  child: CustomScrollView(
-                    slivers: [
-                      SliverFillRemaining(
-                        hasScrollBody: false,
-                        child: Column(
-                          children: [
-                            bar,
-                            Expanded(
-                              child: ConstrainedBox(
-                                constraints:
-                                    const BoxConstraints(minHeight: 240),
-                                child: feet,
-                              ),
-                            ),
-                            status,
-                          ],
+                  ],
+                ),
+              ),
+            );
+          }
+
+          final poster = LayoutBuilder(
+            builder: (context, constraints) {
+              final topInset = MediaQuery.paddingOf(context).top;
+              final margin = isCompact ? 16.0 : 20.0;
+              return _Poster(
+                reading: reading,
+                onStart: onStart,
+                horizontalAnchor: isCompact ? 0.58 : 0.59,
+                groundRatio: isCompact ? 0.895 : 0.89,
+                scaleFactor: isCompact ? 0.56 : 0.69,
+                maxWidthScale: isCompact ? 0.96 : 1.18,
+                child: Padding(
+                  padding: EdgeInsets.only(top: topInset),
+                  child: Column(
+                    children: [
+                      bar,
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: margin),
+                        child: _Readout(
+                          reading: reading,
+                          onStart: onStart,
+                          height: ((constraints.maxHeight - topInset) *
+                                  (isCompact ? 0.22 : 0.245))
+                              .clamp(80, 168),
+                          isCompact: isCompact,
                         ),
                       ),
                     ],
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                  child: control,
+              );
+            },
+          );
+          final status = _Status(reading: reading, isCompact: isCompact);
+          return Column(
+            children: [
+              Expanded(
+                child: scrolls
+                    ? ColoredBox(
+                        color: palette.dock,
+                        child: SingleChildScrollView(
+                          child: Column(
+                            children: [
+                              SizedBox(
+                                height: max(400, constraints.maxHeight * 0.6),
+                                child: poster,
+                              ),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                                child: status,
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : poster,
+              ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: palette.dock,
+                  border: Border(
+                    top: BorderSide(color: palette.dockBorder, width: 1.5),
+                  ),
                 ),
-              ],
-            );
-          },
-        ),
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: isCompact
+                        ? const EdgeInsets.fromLTRB(16, 10, 16, 12)
+                        : const EdgeInsets.fromLTRB(20, 14, 20, 18),
+                    child: Column(
+                      children: [
+                        if (!scrolls) ...[
+                          status,
+                          SizedBox(height: isCompact ? 10 : 14),
+                        ],
+                        control,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _Poster extends StatelessWidget {
+  const _Poster({
+    required this.reading,
+    required this.horizontalAnchor,
+    required this.groundRatio,
+    required this.scaleFactor,
+    required this.maxWidthScale,
+    required this.child,
+    this.onStart,
+  });
+
+  final _Reading reading;
+  final double horizontalAnchor;
+  final double groundRatio;
+  final double scaleFactor;
+  final double maxWidthScale;
+  final Widget child;
+  final VoidCallback? onStart;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onTap: onStart,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ExcludeSemantics(
+            child: RunnerStage(
+              mode: reading.mode,
+              stepsPerMinute: (reading.steps ?? 0).toDouble(),
+              motionSamples: reading.samples,
+              horizontalAnchor: horizontalAnchor,
+              groundRatio: groundRatio,
+              scaleFactor: scaleFactor,
+              maxWidthScale: maxWidthScale,
+            ),
+          ),
+          child,
+        ],
       ),
     );
   }
@@ -296,13 +448,13 @@ class _TopBar extends StatelessWidget {
           dimension: 48,
           child: IconButton(
             tooltip: tooltip,
-            icon: Icon(icon, size: 28, color: palette.ink),
+            icon: Icon(icon, size: 26, color: palette.posterInk),
             onPressed: onPressed,
           ),
         );
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 8, 12, 0),
+      padding: const EdgeInsets.fromLTRB(20, 4, 8, 0),
       child: Row(
         children: [
           Expanded(
@@ -311,7 +463,16 @@ class _TopBar extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: Text(
                 'Pacify',
-                style: gabarito(24, weight: 800, color: palette.ink),
+                textScaler: MediaQuery.textScalerOf(context).clamp(
+                  maxScaleFactor: 1.35,
+                ),
+                style: pacifyText(
+                  20,
+                  weight: 800,
+                  width: 122,
+                  height: 1.1,
+                  color: palette.posterInk,
+                ),
               ),
             ),
           ),
@@ -327,141 +488,175 @@ class _TopBar extends StatelessWidget {
             () => _openRecorder(context),
           ),
           if (onOpenSettings != null)
-            action('Open settings', Icons.settings_rounded, onOpenSettings),
+            action('Open settings', Icons.settings_outlined, onOpenSettings),
         ],
       ),
     );
   }
 }
 
-class _FeetButton extends StatelessWidget {
-  const _FeetButton({required this.reading, this.onStart});
+class _Readout extends StatelessWidget {
+  const _Readout({
+    required this.reading,
+    required this.height,
+    required this.isCompact,
+    this.onStart,
+  });
 
   final _Reading reading;
+  final double height;
+  final bool isCompact;
   final VoidCallback? onStart;
 
   @override
   Widget build(BuildContext context) {
     final palette = PacifyPalette.of(context);
     final steps = reading.steps;
-    final words = reading.words.replaceAll('\n', ' ');
     return Semantics(
       container: true,
       button: onStart != null,
-      liveRegion: reading.pose == FeetPose.failed,
-      label: '${steps == null ? words : '$steps steps per minute'}. '
+      liveRegion: reading.mode == RunnerMode.error,
+      label: '${steps == null ? reading.words : '$steps steps per minute'}. '
           '${reading.headline}. ${reading.detail}.',
       onTap: onStart,
       onTapHint: onStart == null ? null : 'start tracking',
       excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onStart,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: Feet(
-                pose: reading.pose,
-                stepsPerMinute: (steps ?? 0).toDouble(),
-                colors: FeetColors.ground(palette),
-              ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: steps == null ? 0 : height,
+              maxHeight: height,
             ),
-            Positioned.fill(
-              child: Align(
-                alignment: const Alignment(0, 0.2),
-                child: FractionallySizedBox(
-                  widthFactor: 0.92,
-                  heightFactor: steps == null ? 0.36 : 0.46,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Flexible(
-                        child: FittedBox(
-                          child: Text(
-                            steps?.toString() ?? reading.words,
-                            textAlign: TextAlign.center,
-                            textScaler: TextScaler.noScaling,
-                            style: gabarito(
-                              steps == null ? 96 : 220,
-                              weight: 900,
-                              height: steps == null ? 0.92 : 0.86,
-                              color: palette.ink,
-                            ),
-                          ),
-                        ),
+            child: FittedBox(
+              fit: steps == null ? BoxFit.scaleDown : BoxFit.contain,
+              alignment: Alignment.topLeft,
+              child: steps == null
+                  ? Text(
+                      reading.words,
+                      textScaler: TextScaler.noScaling,
+                      style: pacifyText(
+                        isCompact ? 54 : 76,
+                        weight: 860,
+                        width: 82,
+                        height: 0.94,
+                        letterSpacing: -1.4,
+                        color: reading.mode == RunnerMode.error
+                            ? palette.posterErrorInk
+                            : palette.posterInk,
                       ),
-                      if (steps != null)
-                        MediaQuery.withClampedTextScaling(
-                          maxScaleFactor: 1.5,
-                          child: Text(
-                            'steps per minute',
-                            maxLines: 1,
-                            style:
-                                gabarito(22, weight: 700, color: palette.ink),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
+                    )
+                  : PosterText(
+                      '$steps',
+                      textScaler: TextScaler.noScaling,
+                      knockoutColor: palette.posterField,
+                      knockoutWidth: 8,
+                      style: pacifyText(
+                        220,
+                        weight: 880,
+                        width: 84,
+                        height: 0.84,
+                        letterSpacing: -3.5,
+                        color: reading.mode == RunnerMode.stopped
+                            ? palette.posterQuietNumber
+                            : palette.posterInk,
+                        tabular: true,
+                      ),
+                    ),
             ),
-          ],
-        ),
+          ),
+          const SizedBox(width: double.infinity, height: 8),
+          Text(
+            reading.caption,
+            textScaler:
+                MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3),
+            style: pacifyText(
+              isCompact ? 13.5 : 15.5,
+              weight: 700,
+              width: 106,
+              height: 1.15,
+              color: palette.posterMutedInk,
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
 class _Status extends StatelessWidget {
-  const _Status({required this.reading});
+  const _Status({
+    required this.reading,
+    required this.isCompact,
+    this.isOnPoster = false,
+  });
 
   final _Reading reading;
+  final bool isCompact;
+  final bool isOnPoster;
 
   @override
   Widget build(BuildContext context) {
     final palette = PacifyPalette.of(context);
+    final detailColor = isOnPoster ? palette.posterMutedInk : palette.mutedInk;
+    final alert = isOnPoster ? palette.posterErrorInk : palette.terracotta;
+    final active = isOnPoster ? palette.posterInk : palette.green;
+
     return ExcludeSemantics(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 10, 24, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: isCompact ? 44 : 50),
+        child: Row(
           children: [
-            MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1.5,
-              child: Text(
-                reading.headline,
-                style: gabarito(
-                  30,
-                  weight: 800,
-                  height: 1.15,
-                  color: palette.ink,
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                if (reading.pose == FeetPose.failed) ...[
-                  Icon(Icons.error_rounded, size: 24, color: palette.alert),
-                  const SizedBox(width: 8),
-                ],
-                if (reading.signal > 0) ...[
-                  LaceBars(filled: reading.signal),
-                  const SizedBox(width: 10),
-                ],
-                Expanded(
-                  child: Text(
-                    reading.detail,
-                    style: gabarito(
-                      18,
-                      weight: 500,
-                      height: 1.25,
-                      color: palette.softInk,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    reading.headline,
+                    style: pacifyText(
+                      isCompact ? 17 : 20,
+                      weight: 760,
+                      width: 96,
+                      height: 1.16,
+                      color: isOnPoster ? palette.posterInk : palette.ink,
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 2),
+                  Text(
+                    reading.detail,
+                    style: pacifyText(
+                      isCompact ? 13.5 : 15,
+                      weight: 480,
+                      width: 96,
+                      height: 1.26,
+                      color: detailColor,
+                    ),
+                  ),
+                ],
+              ),
             ),
+            const SizedBox(width: 14),
+            if (reading.signal > 0)
+              SignalBars(
+                level: reading.signal,
+                isWeak: reading.signal == 1,
+                onPoster: isOnPoster,
+              )
+            else
+              switch (reading.mode) {
+                RunnerMode.error =>
+                  Icon(Icons.error_outline_rounded, size: 28, color: alert),
+                RunnerMode.stopped => Icon(
+                    Icons.pause_circle_outline_rounded,
+                    size: 28,
+                    color: detailColor,
+                  ),
+                RunnerMode.searching =>
+                  Icon(Icons.sensors_rounded, size: 28, color: alert),
+                _ => Icon(Icons.sensors_rounded, size: 28, color: active),
+              },
           ],
         ),
       ),

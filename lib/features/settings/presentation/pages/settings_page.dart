@@ -2,8 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:pacify/ui/feet.dart';
-import 'package:pacify/ui/lace.dart';
+import 'package:pacify/ui/controls.dart';
+import 'package:pacify/ui/gait.dart';
+import 'package:pacify/ui/headline_poster.dart';
 import 'package:pacify/ui/pacify_theme.dart';
 import 'package:pacify/ui/page_header.dart';
 
@@ -87,36 +88,12 @@ class _SettingsPageState extends State<SettingsPage> {
     final isConnected = widget.isConnected;
     final connectSpotify = widget.connectSpotify;
     final palette = PacifyPalette.of(context);
-    final body = gabarito(18, height: 1.35, color: palette.softInk);
-
-    final field = ColoredBox(
-      color: palette.field,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: ExcludeSemantics(
-          child: Feet(
-            pose: const FeetPose(),
-            rightIsOutline: !isConnected,
-            colors: FeetColors.field(palette),
-          ),
-        ),
-      ),
-    );
 
     final details = Padding(
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MediaQuery.withClampedTextScaling(
-            maxScaleFactor: 1.4,
-            child: Text(
-              isConnected ? 'Spotify is connected' : 'Spotify is not connected',
-              style:
-                  gabarito(34, weight: 800, height: 1.05, color: palette.ink),
-            ),
-          ),
-          const SizedBox(height: 12),
           Text(
             isConnected
                 ? 'Pacify can see and control playback. It will choose music '
@@ -124,22 +101,31 @@ class _SettingsPageState extends State<SettingsPage> {
                 : 'Pacify still measures your pace. Connect Spotify and it '
                     'will choose music that fits your cadence. That will need '
                     'Spotify Premium.',
-            style: body,
+            style: pacifyText(
+              16.5,
+              weight: 470,
+              width: 96,
+              height: 1.42,
+              color: palette.ink,
+            ),
           ),
-          const SizedBox(height: 12),
-          Text('Your password stays with Spotify.', style: body),
+          const SizedBox(height: 14),
+          const PasswordNote('Your password stays with Spotify.'),
           const SizedBox(height: 24),
           if (isConnected)
-            LaceButton(
+            PacifyButton(
               label: _isDisconnecting ? 'Disconnecting…' : 'Disconnect Spotify',
-              tone: LaceTone.quiet,
+              icon: Icons.link_off_rounded,
+              loading: _isDisconnecting,
+              tone: ButtonTone.quiet,
+              minHeight: 56,
+              fontSize: 18,
               onPressed: _isDisconnecting ? null : _confirmDisconnect,
             )
           else
-            LaceButton(
+            PacifyButton(
               label: 'Connect Spotify',
-              minHeight: 68,
-              textSize: 22,
+              icon: Icons.music_note_rounded,
               onPressed: connectSpotify == null
                   ? null
                   : () {
@@ -154,37 +140,53 @@ class _SettingsPageState extends State<SettingsPage> {
     return ScaffoldMessenger(
       key: _messengerKey,
       child: Scaffold(
-        body: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              if (constraints.maxWidth > constraints.maxHeight) {
-                return Row(
-                  children: [
-                    Expanded(flex: 2, child: field),
-                    Expanded(
-                      flex: 3,
-                      child: SingleChildScrollView(
-                        child: Column(
-                            children: [const PageHeader('Settings'), details]),
-                      ),
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth > constraints.maxHeight &&
+                constraints.maxWidth >= 560;
+            final isCompact = constraints.maxHeight < 640;
+            final poster = HeadlinePoster(
+              mode: isConnected
+                  ? RunnerMode.settingsConnected
+                  : RunnerMode.settingsDisconnected,
+              bar: const PageHeader('Settings'),
+              headline: isConnected
+                  ? 'Spotify is connected'
+                  : 'Spotify is not connected',
+              icon: isConnected
+                  ? Icons.check_circle_rounded
+                  : Icons.link_off_rounded,
+              isWide: isWide,
+              isCompact: isCompact,
+            );
+            if (isWide) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(flex: 11, child: poster),
+                  Expanded(
+                    flex: 13,
+                    child: SafeArea(
+                      left: false,
+                      child: SingleChildScrollView(child: details),
                     ),
-                  ],
-                );
-              }
-              return SingleChildScrollView(
-                child: Column(
-                  children: [
-                    const PageHeader('Settings'),
-                    SizedBox(
-                        height: constraints.maxHeight *
-                            (constraints.maxHeight < 700 ? 0.26 : 0.36),
-                        child: field),
-                    details,
-                  ],
-                ),
+                  ),
+                ],
               );
-            },
-          ),
+            }
+            return SingleChildScrollView(
+              child: Column(
+                children: [
+                  SizedBox(
+                    height: (constraints.maxHeight * (isCompact ? 0.42 : 0.48))
+                        .clamp(220, 440),
+                    child: poster,
+                  ),
+                  SafeArea(top: false, child: details),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );
@@ -198,9 +200,9 @@ class _DisconnectDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = PacifyPalette.of(context);
     return Dialog(
-      backgroundColor: palette.ground,
+      backgroundColor: palette.dock,
       insetPadding: const EdgeInsets.all(24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(40)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
         child: Column(
@@ -215,9 +217,10 @@ class _DisconnectDialog extends StatelessWidget {
                   maxScaleFactor: 1.4,
                   child: Text(
                     'Disconnect Spotify?',
-                    style: gabarito(
-                      28,
-                      weight: 800,
+                    style: pacifyText(
+                      24,
+                      weight: 820,
+                      width: 84,
                       height: 1.1,
                       color: palette.ink,
                     ),
@@ -231,27 +234,28 @@ class _DisconnectDialog extends StatelessWidget {
               child: Text(
                 'Pacify will stop using your Spotify account. You can '
                 'reconnect at any time.',
-                style: gabarito(18, color: palette.softInk),
+                style: pacifyText(16, height: 1.42, color: palette.mutedInk),
               ),
             ),
             const SizedBox(height: 24),
-            MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1.4,
-              child: Column(
-                children: [
-                  LaceButton(
-                    label: 'Disconnect',
-                    tone: LaceTone.stop,
-                    onPressed: () => Navigator.of(context).pop(true),
-                  ),
-                  const SizedBox(height: 10),
-                  LaceButton(
-                    label: 'Stay connected',
-                    tone: LaceTone.quiet,
-                    onPressed: () => Navigator.of(context).pop(false),
-                  ),
-                ],
-              ),
+            Column(
+              children: [
+                PacifyButton(
+                  label: 'Disconnect',
+                  tone: ButtonTone.stop,
+                  minHeight: 54,
+                  fontSize: 18,
+                  onPressed: () => Navigator.of(context).pop(true),
+                ),
+                const SizedBox(height: 10),
+                PacifyButton(
+                  label: 'Stay connected',
+                  tone: ButtonTone.quiet,
+                  minHeight: 50,
+                  fontSize: 17,
+                  onPressed: () => Navigator.of(context).pop(false),
+                ),
+              ],
             ),
           ],
         ),

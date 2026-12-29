@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pacify/features/cadence_detector/data/services/foreground_service.dart';
+import 'package:pacify/features/cadence_detector/presentation/pages/background_onboarding_page.dart';
 import 'package:pacify/features/cadence_detector/presentation/pages/cadence_page.dart';
 import 'package:pacify/features/settings/presentation/pages/settings_page.dart';
 import 'package:pacify/features/spotify/data/services/spotify_auth_service.dart';
@@ -155,35 +157,39 @@ void main() {
     expect(find.text('Spotify said no.'), findsOneWidget);
   });
 
-  testWidgets('Spotify can be skipped in landscape after a long error', (
+  testWidgets('Spotify can be skipped in short windows after a long error', (
     tester,
   ) async {
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(568, 320);
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
-    var skipped = false;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: SpotifyOnboardingPage(
-          connect: () async => throw const SpotifyAuthException(
-            'Spotify sign-in port is unavailable. Close other apps using '
-            'port 8888 and try again.',
+    for (final size in [const Size(568, 320), const Size(540, 240)]) {
+      tester.view.physicalSize = size;
+      var skipped = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SpotifyOnboardingPage(
+            key: ValueKey(size),
+            connect: () async => throw const SpotifyAuthException(
+              'Spotify sign-in port is unavailable. Close other apps using '
+              'port 8888 and try again.',
+            ),
+            onConnected: () {},
+            onSkip: () => skipped = true,
           ),
-          onConnected: () {},
-          onSkip: () => skipped = true,
         ),
-      ),
-    );
-    await tester.tap(find.text('Connect Spotify'));
-    await tester.pump();
-    expect(tester.takeException(), isNull);
+      );
+      await tester.tap(find.text('Connect Spotify'));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('port 8888'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Continue without Spotify'));
-    await tester.pump();
-    await tester.tap(find.text('Continue without Spotify'));
-    expect(skipped, isTrue);
+      await tester.ensureVisible(find.text('Continue without Spotify'));
+      await tester.pump();
+      await tester.tap(find.text('Continue without Spotify'));
+      expect(skipped, isTrue);
+    }
   });
 
   testWidgets('shows progress and prevents duplicate connection attempts', (
@@ -395,7 +401,8 @@ void main() {
     await tester.pumpWidget(
       MyApp(spotifyAuthService: _DisconnectedSpotifyAuthService()),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
 
     expect(find.byType(SpotifyOnboardingPage), findsOneWidget);
     expect(find.text('Music that keeps up with your feet'), findsOneWidget);
@@ -409,7 +416,8 @@ void main() {
     await tester.pumpWidget(
       MyApp(spotifyAuthService: _DisconnectedSpotifyAuthService()),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
 
     final skipButton = find.text('Continue without Spotify');
     await tester.ensureVisible(skipButton);
@@ -427,10 +435,51 @@ void main() {
     expect(find.text('Connect Spotify'), findsOneWidget);
 
     await tester.tap(find.text('Connect Spotify'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
 
     expect(find.byType(SettingsPage), findsNothing);
     expect(find.byType(SpotifyOnboardingPage), findsOneWidget);
+  });
+
+  testWidgets('onboarding asks to run in the background after Spotify', (
+    tester,
+  ) async {
+    final trackingService = _RestrictedTrackingService();
+    await tester.pumpWidget(
+      MyApp(
+        spotifyAuthService: _DisconnectedSpotifyAuthService(),
+        trackingService: trackingService,
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Continue without Spotify'));
+    await tester.pump();
+
+    expect(find.byType(CadencePage), findsNothing);
+    expect(trackingService.requests, 0);
+
+    await tester.tap(find.text('Allow background use'));
+    await tester.pump();
+
+    expect(trackingService.requests, 1);
+    expect(find.byType(CadencePage), findsOneWidget);
+  });
+
+  testWidgets('connected users can decline background use', (tester) async {
+    final trackingService = _RestrictedTrackingService();
+    await tester.pumpWidget(
+      MyApp(
+        spotifyAuthService: _ConnectedSpotifyAuthService(),
+        trackingService: trackingService,
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Not now'));
+    await tester.pump();
+
+    expect(trackingService.requests, 0);
+    expect(find.byType(CadencePage), findsOneWidget);
   });
 
   testWidgets('offline users can continue without Spotify', (tester) async {
@@ -640,7 +689,8 @@ void main() {
           );
           await tester.ensureVisible(find.text('Disconnect Spotify'));
           await tester.tap(find.text('Disconnect Spotify'));
-          await tester.pumpAndSettle();
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
           expect(
             tester.getSemantics(find.text('Disconnect Spotify?')),
             containsSemantics(namesRoute: true),
@@ -649,7 +699,8 @@ void main() {
           await tester.ensureVisible(find.text('Stay connected'));
           await tester.pump();
           await tester.tap(find.text('Stay connected'));
-          await tester.pumpAndSettle();
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
         }
       }
     } finally {
@@ -693,6 +744,52 @@ void main() {
       }
     }
   });
+
+  testWidgets(
+      'background step supports light, dark, narrow, and landscape layouts', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.view.devicePixelRatio = 1;
+
+    for (final brightness in [Brightness.light, Brightness.dark]) {
+      for (final size in [const Size(320, 568), const Size(568, 320)]) {
+        tester.view.physicalSize = size;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(brightness: brightness),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
+            home: BackgroundOnboardingPage(
+              allow: () async {},
+              onDone: () {},
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.text('Track your whole run'), findsOneWidget);
+        expect(find.text('Allow background use'), findsOneWidget);
+        expect(find.text('Not now'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
+}
+
+class _RestrictedTrackingService extends TrackingServiceController {
+  int requests = 0;
+
+  @override
+  Future<bool> canRunInBackground() async => false;
+
+  @override
+  Future<void> requestBackgroundUse() async => requests++;
 }
 
 class _DisconnectedSpotifyAuthService implements SpotifyConnection {

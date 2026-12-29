@@ -129,6 +129,7 @@ flutter build appbundle --release --flavor prod
 ### Android-Specific Notes
 
 - **Foreground Service**: The app uses a foreground service for continuous sensor reading on Android. This requires the `FOREGROUND_SERVICE` permission and shows a persistent notification while active.
+- **Background use**: Onboarding asks for an exemption from battery optimization (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`). Without it, some phones (seen on OnePlus) kill the app about five minutes after the screen goes off, foreground service included.
 - **Sensor Access**: The app uses accelerometer data (normal permission, no runtime request needed).
 - **Simulated Mode**: The app uses the real accelerometer by default. To use simulated sensor data, change `_useSimulation = true` in `cadence_page.dart`.
 
