@@ -190,6 +190,7 @@ class CadenceDashboard extends StatelessWidget {
         builder: (context, constraints) {
           final isWide = constraints.maxWidth > constraints.maxHeight;
           final isCompact = isBigText || constraints.maxHeight < 640;
+          final scrolls = isBigText || constraints.maxHeight < 440;
           final bar = _TopBar(onOpenSettings: onOpenSettings);
           final control = PacifyButton(
             label: reading.action,
@@ -308,7 +309,7 @@ class CadenceDashboard extends StatelessWidget {
           return Column(
             children: [
               Expanded(
-                child: isBigText
+                child: scrolls
                     ? ColoredBox(
                         color: palette.dock,
                         child: SingleChildScrollView(
@@ -344,7 +345,7 @@ class CadenceDashboard extends StatelessWidget {
                         : const EdgeInsets.fromLTRB(20, 14, 20, 18),
                     child: Column(
                       children: [
-                        if (!isBigText) ...[
+                        if (!scrolls) ...[
                           status,
                           SizedBox(height: isCompact ? 10 : 14),
                         ],

@@ -82,7 +82,15 @@ class OnboardingLayout extends StatelessWidget {
                   ),
                 ),
               ),
-              if (pinsActions) SafeArea(top: false, child: actions),
+              if (pinsActions)
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: constraints.maxHeight * 0.75,
+                  ),
+                  child: SingleChildScrollView(
+                    child: SafeArea(top: false, child: actions),
+                  ),
+                ),
             ],
           );
         },

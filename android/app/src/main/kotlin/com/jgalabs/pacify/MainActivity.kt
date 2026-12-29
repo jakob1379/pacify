@@ -18,8 +18,6 @@ class MainActivity : FlutterActivity() {
     private var pendingConnection: MethodChannel.Result? = null
     private var connectionInProgress = false
     private var connectionGeneration = 0
-    private var spotifyClientId: String? = null
-    private var spotifyRedirectUri: String? = null
 
     // The tracking service keeps the process alive, so an engine that outlives this
     // activity keeps recording when Android or the user closes the screen.
@@ -199,8 +197,6 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
-        spotifyClientId = null
-        spotifyRedirectUri = null
         connectionGeneration++
         disconnectSpotify()
         finishConnection {
@@ -229,5 +225,9 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         var sharedEngine: FlutterEngine? = null
+
+        // The engine still considers Spotify connected, so the next activity must reconnect.
+        var spotifyClientId: String? = null
+        var spotifyRedirectUri: String? = null
     }
 }

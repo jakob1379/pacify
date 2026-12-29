@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -8,7 +10,9 @@ import 'package:pacify/features/cadence_detector/presentation/bloc/cadence_bloc.
 import 'package:pacify/features/cadence_detector/presentation/pages/cadence_page.dart';
 import 'package:pacify/main.dart';
 import 'package:pacify/ui/controls.dart';
+import 'package:pacify/ui/gait.dart';
 import 'package:pacify/ui/pacify_theme.dart';
+import 'package:pacify/ui/runner.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 
 void main() {
@@ -261,8 +265,12 @@ void main() {
       (const Size(320, 568), 2.0),
       (const Size(568, 320), 2.0),
       (const Size(411, 380), 1.0),
+      (const Size(320, 320), 1.0),
+      (const Size(380, 400), 1.0),
+      (const Size(360, 480), 1.0),
     ]) {
       tester.view.physicalSize = size;
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
       tester.platformDispatcher.textScaleFactorTestValue = textScale;
       for (final state in [
         CadenceLoading(),
@@ -296,6 +304,32 @@ void main() {
         await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
       }
     }
+  });
+
+  testWidgets('the still runner follows a new pace with reduced motion', (
+    tester,
+  ) async {
+    Future<ui.Image> runnerAt(double pace, {required Key key}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(disableAnimations: true),
+            child: RunnerStage(
+              key: key,
+              mode: RunnerMode.running,
+              stepsPerMinute: pace,
+            ),
+          ),
+        ),
+      );
+      return captureImage(tester.element(find.byType(RunnerStage)));
+    }
+
+    await runnerAt(110, key: const Key('updated'));
+    final updated = await runnerAt(180, key: const Key('updated'));
+    final fresh = await runnerAt(180, key: const Key('fresh'));
+
+    await expectLater(updated, matchesReferenceImage(fresh));
   });
 }
 

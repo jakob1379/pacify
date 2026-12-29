@@ -90,6 +90,7 @@ class _RunnerStageState extends State<RunnerStage>
     if (_reducedMotion) {
       _transitionFrom = null;
       _transitionT = 1.0;
+      _smoothedBpm = _targetBpmForMode(widget.mode);
     }
     _syncTicker();
   }
@@ -101,7 +102,7 @@ class _RunnerStageState extends State<RunnerStage>
       _transitionFrom = _evaluateForMode(oldWidget.mode);
       _transitionT = 0.0;
     }
-    if (_smoothedBpm == 0 && _targetBpmForMode(widget.mode) > 0) {
+    if (_reducedMotion || _smoothedBpm == 0) {
       _smoothedBpm = _targetBpmForMode(widget.mode);
     }
     _syncTicker();

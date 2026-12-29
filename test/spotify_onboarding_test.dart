@@ -157,36 +157,39 @@ void main() {
     expect(find.text('Spotify said no.'), findsOneWidget);
   });
 
-  testWidgets('Spotify can be skipped in landscape after a long error', (
+  testWidgets('Spotify can be skipped in short windows after a long error', (
     tester,
   ) async {
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(568, 320);
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
-    var skipped = false;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: SpotifyOnboardingPage(
-          connect: () async => throw const SpotifyAuthException(
-            'Spotify sign-in port is unavailable. Close other apps using '
-            'port 8888 and try again.',
+    for (final size in [const Size(568, 320), const Size(540, 240)]) {
+      tester.view.physicalSize = size;
+      var skipped = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SpotifyOnboardingPage(
+            key: ValueKey(size),
+            connect: () async => throw const SpotifyAuthException(
+              'Spotify sign-in port is unavailable. Close other apps using '
+              'port 8888 and try again.',
+            ),
+            onConnected: () {},
+            onSkip: () => skipped = true,
           ),
-          onConnected: () {},
-          onSkip: () => skipped = true,
         ),
-      ),
-    );
-    await tester.tap(find.text('Connect Spotify'));
-    await tester.pump();
-    expect(tester.takeException(), isNull);
-    expect(find.textContaining('port 8888'), findsOneWidget);
+      );
+      await tester.tap(find.text('Connect Spotify'));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('port 8888'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Continue without Spotify'));
-    await tester.pump();
-    await tester.tap(find.text('Continue without Spotify'));
-    expect(skipped, isTrue);
+      await tester.ensureVisible(find.text('Continue without Spotify'));
+      await tester.pump();
+      await tester.tap(find.text('Continue without Spotify'));
+      expect(skipped, isTrue);
+    }
   });
 
   testWidgets('shows progress and prevents duplicate connection attempts', (
