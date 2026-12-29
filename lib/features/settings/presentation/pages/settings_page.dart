@@ -51,13 +51,17 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _checkBackgroundUse() async {
     final canRunInBackground =
         await widget.trackingService.canRunInBackground();
-    if (mounted) setState(() => _canRunInBackground = canRunInBackground);
+    if (!mounted) return;
+    if (_canRunInBackground == false && canRunInBackground == true) {
+      _messengerKey.currentState?.clearSnackBars();
+    }
+    setState(() => _canRunInBackground = canRunInBackground);
   }
 
   Future<void> _allowBackgroundUse() async {
     await widget.trackingService.requestBackgroundUse();
     await _checkBackgroundUse();
-    if (!mounted || _canRunInBackground == true) return;
+    if (!mounted || _canRunInBackground != false) return;
     _messengerKey.currentState?.showSnackBar(
       const SnackBar(
         content: Text(

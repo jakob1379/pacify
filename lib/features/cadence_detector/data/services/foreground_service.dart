@@ -81,11 +81,11 @@ class TrackingServiceController {
     FlutterForegroundTask.removeTaskDataCallback(callback);
   }
 
-  Future<bool> canRunInBackground() async {
+  Future<bool?> canRunInBackground() async {
     try {
       return await FlutterForegroundTask.isIgnoringBatteryOptimizations;
     } catch (_) {
-      return true;
+      return null;
     }
   }
 

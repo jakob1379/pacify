@@ -74,7 +74,7 @@ class _OnboardingGateState extends State<_OnboardingGate> {
     if (mounted) {
       setState(() {
         _isConnected = isConnected;
-        _asksForBackgroundUse = !canRunInBackground;
+        _asksForBackgroundUse = canRunInBackground == false;
       });
     }
   }

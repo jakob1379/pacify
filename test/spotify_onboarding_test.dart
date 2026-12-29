@@ -514,11 +514,28 @@ void main() {
     trackingService.grantsRequests = true;
     await tester.tap(find.text('Allow background use'));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(
       find.text('Battery optimization is off for Pacify.'),
       findsOneWidget,
     );
     expect(find.text('Allow background use'), findsNothing);
+    expect(find.textContaining('is still on'), findsNothing);
+  });
+
+  testWidgets('settings makes no battery claim when the check fails', (
+    tester,
+  ) async {
+    final trackingService = _RestrictedTrackingService();
+    await openSettings(tester, trackingService);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    trackingService.allowed = null;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+
+    expect(find.text('Settings'), findsOneWidget);
+    expect(find.textContaining('Battery optimization'), findsNothing);
   });
 
   testWidgets('settings notices a battery change made outside the app', (
@@ -844,11 +861,11 @@ void main() {
 
 class _RestrictedTrackingService extends TrackingServiceController {
   int requests = 0;
-  bool allowed = false;
+  bool? allowed = false;
   bool grantsRequests = false;
 
   @override
-  Future<bool> canRunInBackground() async => allowed;
+  Future<bool?> canRunInBackground() async => allowed;
 
   @override
   Future<void> requestBackgroundUse() async {
